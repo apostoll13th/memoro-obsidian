@@ -1,0 +1,7 @@
+{
+  "protocolVersion": 1,
+  "memoroBaseCommit": "ae5947f33ba91c5830dbf096f680ee346d23d5cd",
+  "status": "pinned to immutable Memoro implementation commit",
+  "schemaSha256": "910a41449d3b0e346b19180b1bc6258aaf8fb60fadaec835309125d47efe3681",
+  "fixtureSha256": "2445fedf5eb4393456541e23180b5e2675e396e8def168af53ec94e0426ad1ec"
+}

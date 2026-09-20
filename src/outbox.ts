@@ -1,0 +1,115 @@
+import { join } from 'node:path';
+import { z } from 'zod';
+import { obsidianCommandSchema, obsidianReceiptSchema, type ObsidianCommand } from './protocol-v1';
+import { readPrivateJson, writePrivateJson } from './device-state';
+
+const entrySchema = z.strictObject({ command: obsidianCommandSchema, sent: z.boolean(),
+  receipt: obsidianReceiptSchema.nullable() });
+const ownerSchema = z.strictObject({ connectionId: z.uuid(), workspaceEpoch: z.uuid(), workspaceLabel: z.string().min(1).max(256),
+  capabilities: z.array(z.enum(['capture_selection', 'observe_note', 'status'])).max(3) });
+const headSchema = z.strictObject({ connectionId: z.uuid(), workspaceEpoch: z.uuid(), noteId: z.uuid(), sourceVersionId: z.uuid().nullable() });
+const fileSchema = z.strictObject({ version: z.literal(1), entries: z.array(entrySchema).max(100),
+  owner: ownerSchema.nullable().default(null), heads: z.array(headSchema).max(10000).default([]) });
+export type OutboxOwner = z.infer<typeof ownerSchema>;
+export type OutboxEntry = z.infer<typeof entrySchema>;
+export type Receipt = z.infer<typeof obsidianReceiptSchema>;
+const MAX_BYTES = 16 * 1024 * 1024;
+
+/** One plugin-load owner; callers must hold the Linux device/vault ownership lease. */
+export class OutboxStore {
+  private readonly path: string;
+  private value: OutboxEntry[];
+  private owner: OutboxOwner | null;
+  private heads: z.infer<typeof headSchema>[];
+  constructor(directory: string, private readonly vaultId: string) {
+    this.path = join(directory, `outbox-${z.uuid().parse(vaultId)}.json`);
+    const stored = readPrivateJson(this.path, MAX_BYTES);
+    const parsed = fileSchema.parse(stored ?? { version: 1, entries: [] });
+    this.value = parsed.entries; this.owner = parsed.owner; this.heads = parsed.heads;
+    if (new Set(this.heads.map(head => JSON.stringify([head.connectionId, head.workspaceEpoch, head.noteId]))).size !== this.heads.length) throw new Error('Conflicting saved Source heads');
+    for (const entry of this.value) {
+      if (entry.command.origin.vaultId !== vaultId) throw new Error('Outbox vault identity mismatch');
+      if (entry.receipt) verifyReceipt(entry.command, entry.receipt);
+    }
+    if (new Set(this.value.map(entry => entry.command.commandId)).size !== this.value.length) throw new Error('Duplicate outbox identity');
+  }
+  savedOwner(): OutboxOwner | null { return structuredClone(this.owner); }
+  rememberOwner(owner: OutboxOwner | null): void {
+    const parsed = owner === null ? null : ownerSchema.parse(owner);
+    if (JSON.stringify(parsed) !== JSON.stringify(this.owner)) this.save(this.value, parsed);
+  }
+  rememberedHead(owner: OutboxOwner, noteId: string): { sourceVersionId: string | null } | undefined {
+    const head = this.heads.find(item => item.noteId === noteId && item.connectionId === owner.connectionId && item.workspaceEpoch === owner.workspaceEpoch);
+    return head ? { sourceVersionId: head.sourceVersionId } : undefined;
+  }
+  rememberHead(owner: OutboxOwner, noteId: string, sourceVersionId: string | null): void {
+    const next = headSchema.parse({ connectionId: owner.connectionId, workspaceEpoch: owner.workspaceEpoch, noteId, sourceVersionId });
+    this.save(this.value, this.owner, this.updatedHeads(next));
+  }
+  private updatedHeads(next: z.infer<typeof headSchema>) {
+    return [...this.heads.filter(head => head.noteId !== next.noteId || head.connectionId !== next.connectionId || head.workspaceEpoch !== next.workspaceEpoch), next].slice(-10000);
+  }
+  list(): OutboxEntry[] { return structuredClone(this.value); }
+  enqueue(input: ObsidianCommand): void {
+    if (this.value.length >= 100) throw new Error('Delivery queue is full (100 operations). Clear saved entries or export/discard pending operations first.');
+    const command = obsidianCommandSchema.parse(input);
+    if (Buffer.byteLength(JSON.stringify(command)) > 2 * 1024 * 1024) throw new Error('Command exceeds the HTTP body limit');
+    if (command.origin.vaultId !== this.vaultId) throw new Error('Outbox vault identity mismatch');
+    if (this.value.some(entry => entry.command.commandId === command.commandId)) throw new Error('Command already queued');
+    this.save([...this.value, { command, sent: false, receipt: null }]);
+  }
+  markSent(commandId: string): void {
+    this.update(commandId, entry => ({ ...entry, sent: true }));
+  }
+  acknowledge(commandId: string, receipt: Receipt): void {
+    const entry = this.require(commandId);
+    verifyReceipt(entry.command, receipt);
+    const parsed = obsidianReceiptSchema.parse(receipt);
+    const entries = this.value.map(item => item.command.commandId === commandId ? { ...item, sent: true, receipt: parsed } : item);
+    // Receipt and derived origin head publish together, so clearing a confirmed row
+    // cannot lose the last known base for a later explicit offline capture.
+    this.save(entries, this.owner, this.updatedHeads({ noteId: entry.command.origin.noteId,
+      connectionId: entry.command.connectionId, workspaceEpoch: entry.command.workspaceEpoch, sourceVersionId: parsed.sourceVersionId }));
+  }
+
+  cancelUnsent(commandId: string): void {
+    const entry = this.require(commandId);
+    if (entry.sent) throw new Error('Already sent: check status or explicitly discard local tracking; remote completion is still possible.');
+    this.save(this.value.filter(item => item.command.commandId !== commandId));
+  }
+  removeAcknowledged(commandId: string): void {
+    if (!this.require(commandId).receipt) throw new Error('A matching receipt is required');
+    this.save(this.value.filter(item => item.command.commandId !== commandId));
+  }
+  discardTracking(commandId: string): void {
+    this.require(commandId);
+    this.save(this.value.filter(item => item.command.commandId !== commandId));
+  }
+  exportJson(): string { return JSON.stringify({ version: 1, entries: this.value, owner: this.owner, heads: this.heads }, null, 2); }
+  private require(id: string): OutboxEntry {
+    const entry = this.value.find(item => item.command.commandId === id);
+    if (!entry) throw new Error('Queue entry not found');
+    return entry;
+  }
+  private update(id: string, update: (entry: OutboxEntry) => OutboxEntry): void {
+    this.require(id);
+    this.save(this.value.map(entry => entry.command.commandId === id ? update(entry) : entry));
+  }
+  private save(entries: OutboxEntry[], owner = this.owner, heads = this.heads): void {
+    this.assertWritable();
+    const next = fileSchema.parse({ version: 1, entries, owner, heads });
+    if (Buffer.byteLength(JSON.stringify(next)) > MAX_BYTES) throw new Error('Queue full: export or resolve existing operations first (100 operations / 16 MiB).');
+    // Publish memory only after file and directory fsync succeed. On any ambiguous I/O
+    // failure retire this owner: it must reopen the authoritative file before retrying.
+    try { writePrivateJson(this.path, next); }
+    catch { this.failed = true; throw new Error('Queue storage failed. Reload the plugin before further queue changes.'); }
+    this.value = next.entries; this.owner = next.owner; this.heads = next.heads;
+  }
+  close(): void { this.failed = true; }
+  private failed = false;
+  assertWritable(): void { if (this.failed) throw new Error('Queue storage failed; reload the plugin.'); }
+}
+export function verifyReceipt(command: ObsidianCommand, receipt: Receipt): void {
+  const parsed = obsidianReceiptSchema.parse(receipt);
+  if (parsed.commandId !== command.commandId || parsed.workspaceEpoch !== command.workspaceEpoch) throw new Error('Receipt identity mismatch');
+}

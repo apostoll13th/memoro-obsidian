@@ -1,14 +1,16 @@
 # Memoro integration for Obsidian
 
-Private planning repository for a desktop Obsidian client of the Memoro local API.
+Private development repository for a desktop Obsidian client of the Memoro local API.
 Write notes in Obsidian, send selected material to Memoro, and practice recall with
 a link back to the original note.
 
 ## Status
 
-T132 planning/bootstrap is complete. There is no plugin runtime, manifest, compiled
-main.js, package.json, release, or community listing yet. This repository cannot be
-installed into Obsidian until T136/T140 deliver and verify the first build.
+The Linux plugin shell and durable delivery queue are available for disposable-vault
+testing. Selection capture and optional hidden-answer preview are implemented with the paired
+Memoro working tree. This is still a private development build. There is no published release or community listing.
+Run `npm ci` and `npm run check` to validate and build the private development shell;
+see [handoff](docs/HANDOFF.md) for current evidence and remaining acceptance.
 
 - Repository: https://github.com/apostoll13th/memoro-obsidian
 - Default branch: main. Working branch: feature/obsync.
@@ -38,8 +40,46 @@ M24 owns compatibility, release assets and distribution. See [handoff](docs/HAND
 
 Manual beta installation will copy main.js, manifest.json and optional styles.css into
 `<vault>/.obsidian/plugins/memoro-sync/` (or the configured alternative config folder),
-then reload and enable the plugin. Compiled artifacts are not available yet.
+then reload and enable the plugin. A local development build produces main.js;
+verified downloadable release artifacts are not available yet.
 Directory installation becomes possible only after release/submission/review.
 
 No real vault content, credentials, pairing tokens, private paths or user screenshots
 belong in this repository. First fixtures must use a disposable synthetic vault.
+
+## Local queue recovery
+
+Open the command palette and select **Memoro: Open delivery queue**. Approved text
+is stored outside the vault in the plugin's Linux device state directory (0700,
+files 0600). No access tokens are persisted. A full queue rejects new operations
+before claiming they are queued; clear confirmed entries or export/discard explicitly.
+
+After restarting either app, pair again. Matching connection/workspace identities
+can recover pending receipts and replay the original command. An operation from a
+previous workspace/connection is never silently retargeted. **Cancel unsent** is
+available only before the first send. **Discard local tracking** does not undo or
+cancel an operation in Memoro; check Memoro before intentionally creating it again.
+**Export JSON** downloads the approved text and tracking information; keep it private.
+
+Only one plugin instance can open a vault's device-local queue. Close the other
+instance and reload; process exit/crash releases ownership automatically. A storage
+failure freezes writes until reload, which reopens the authoritative saved queue.
+
+## Capture a selection
+
+Connect both apps, select text in a Markdown editor and run **Memoro: Send selection
+to Memoro**. Review the exact snapshot, optionally narrow the hidden answer or turn
+off target creation, then approve. Open **Memoro: Open delivery queue** to check the
+receipt and choose **Open in Memoro** or **Return to source**. Passages are limited
+to 16 KiB; context is at most 256 Unicode characters per side. No note is edited.
+After restart, explicitly confirm the same-note association or enroll a different
+note; a path is never silently treated as identity. Live rename preserves the mapping.
+
+## Note status and source-only capture
+
+**Memoro: Show current note status** displays current linked-document and due-target
+counts from Memoro, with explicit refresh and bounded document pages. **Memoro: Save
+selection as source only** keeps provenance without creating learning material or
+scheduling state. Open actions remain separate from delivery retries. A matching
+receipt is shown as **Saved in Memoro**; unknown outcomes are shown only when no
+confirmation has been recovered. The local queue's last delivery is not learning truth.

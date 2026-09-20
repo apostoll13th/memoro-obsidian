@@ -1,0 +1,55 @@
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
+import { z } from 'zod';
+import { readPrivateJson, writePrivateJson } from './device-state';
+const record = z.strictObject({ path: z.string().min(1).max(2048), noteId: z.uuid() });
+const schema = z.strictObject({ version: z.literal(1), notes: z.array(record).max(10000) });
+
+/** Path is only a navigation hint. A prior-session path requires explicit owner confirmation. */
+export class NoteRegistry {
+  private readonly path: string;
+  private records: z.infer<typeof record>[];
+  private readonly confirmed = new Set<string>();
+  private closed = false;
+  constructor(directory: string, vaultId: string) {
+    this.path = join(directory, `notes-${z.uuid().parse(vaultId)}.json`);
+    const stored = readPrivateJson(this.path);
+    this.records = stored === undefined ? [] : schema.parse(stored).notes;
+    if (new Set(this.records.map(item => item.path)).size !== this.records.length ||
+      new Set(this.records.map(item => item.noteId)).size !== this.records.length) throw new Error('Conflicting local note identities');
+  }
+  find(noteId: string) {
+    const entry = this.records.find(item => item.noteId === noteId);
+    return entry ? { ...entry, confirmed: this.confirmed.has(noteId) } : undefined;
+  }
+  lookup(path: string) {
+    const entry = this.records.find(item => item.path === path);
+    return entry ? { ...entry, confirmed: this.confirmed.has(entry.noteId) } : undefined;
+  }
+  enroll(path: string, reuse: boolean): string {
+    if (this.closed) throw new Error('Note registry is unavailable; reload the plugin');
+    const existing = this.lookup(path);
+    if (existing && reuse) { this.confirmed.add(existing.noteId); return existing.noteId; }
+    const noteId = randomUUID();
+    this.save([...this.records.filter(item => item.path !== path), { path, noteId }]);
+    this.confirmed.add(noteId); return noteId;
+  }
+  rename(oldPath: string, newPath: string): void {
+    const moved = this.records.map(item => item.path === oldPath || item.path.startsWith(oldPath + '/')
+      ? { ...item, path: newPath + item.path.slice(oldPath.length) } : item);
+    if (new Set(moved.map(item => item.path)).size !== moved.length) throw new Error('Destination note identity already exists; explicit relinking is required');
+    if (moved.some((item, index) => item.path !== this.records[index]?.path)) this.save(moved);
+  }
+
+  forgetLiveIdentity(path: string): void {
+    const existing = this.lookup(path); if (existing) this.confirmed.delete(existing.noteId);
+  }
+  close(): void { this.closed = true; }
+  private save(notes: z.infer<typeof record>[]): void {
+    if (this.closed) throw new Error('Note registry is unavailable; reload the plugin');
+    const next = schema.parse({ version: 1, notes });
+    if (Buffer.byteLength(JSON.stringify(next)) > 2 * 1024 * 1024) throw new Error('Local note registry is full');
+    try { writePrivateJson(this.path, next); } catch { this.closed = true; throw new Error('Note identity could not be saved. Reload the plugin.'); }
+    this.records = next.notes;
+  }
+}

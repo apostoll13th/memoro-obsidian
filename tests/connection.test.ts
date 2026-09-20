@@ -1,0 +1,101 @@
+import { describe, expect, it, vi } from 'vitest';
+import { ConnectionController, validateEndpoint, type HttpTransport } from '../src/connection';
+import fixture from './fixtures/obsidian-v1.json';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DeviceState } from '../src/device-state';
+import { obsidianPairRequestSchema, obsidianCommandSchema } from '../src/protocol-v1';
+const identity = { installationId: crypto.randomUUID(), vaultId: crypto.randomUUID() };
+const epoch = crypto.randomUUID();
+const info = { status: 200, body: { protocolVersion: 1, workspaceEpoch: epoch, workspaceLabel: 'Fixture', capabilities: [] } };
+const paired = { status: 200, body: { protocolVersion: 1, workspaceEpoch: epoch,
+  connectionId: crypto.randomUUID(), token: 'a'.repeat(43), grantedScopes: ['capture', 'status'] } };
+const code = 'a'.repeat(32);
+function gate<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(r => { resolve = r; }); return { promise, resolve }; }
+
+describe('plugin connection ownership', () => {
+  it('validates loopback endpoints and the shared protocol fixture', () => {
+    expect(obsidianCommandSchema.parse(fixture)).toEqual(fixture);
+    expect(validateEndpoint('http://127.0.0.1:4567/')).toBe('http://127.0.0.1:4567');
+    for (const url of ['http://localhost:4567', 'https://127.0.0.1:4567', 'http://127.0.0.1:80',
+      'http://127.0.0.1:4567/path', 'http://127.0.0.1:4567?token=secret', 'http://127.0.0.1:99999']) {
+      expect(() => validateEndpoint(url)).toThrow();
+    }
+  });
+  it('pairs with real device state without sending private filesystem or endpoint fields', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'memoro-pair-test-'));
+    const device = new DeviceState(join(root, 'state'), join(root, 'vault'));
+    device.saveEndpoint('http://127.0.0.1:4567');
+    const request = vi.fn<HttpTransport['request']>(async (_url, method, body) => {
+      if (method === 'GET') return info;
+      const valid = obsidianPairRequestSchema.safeParse(body);
+      return valid.success ? paired : { status: 400, body: {} };
+    });
+    const controller = new ConnectionController({ request }, device);
+    try {
+      expect(await controller.connect(device.endpoint, code)).toBe(true);
+      expect(request.mock.calls[1]?.[2]).toEqual({ protocolVersion: 1, code,
+        installationId: device.installationId, vaultId: device.vaultId, requestedScopes: ['capture', 'status'] });
+    } finally { controller.dispose(); rmSync(root, { recursive: true, force: true }); }
+  });
+  it('pairs without exposing credentials in state and revokes explicitly', async () => {
+    const request = vi.fn<HttpTransport['request']>().mockResolvedValueOnce(info).mockResolvedValueOnce(paired)
+      .mockResolvedValueOnce({ status: 200, body: { revoked: true } });
+    const controller = new ConnectionController({ request }, identity);
+    expect(await controller.connect('http://127.0.0.1:4567', code)).toBe(true);
+    expect(controller.state.phase).toBe('connected');
+    expect(JSON.stringify(controller.state)).not.toContain(paired.body.token);
+    await controller.disconnect();
+    expect(request.mock.calls[2]?.[0]).toContain('/v1/revoke');
+    expect(controller.state.phase).toBe('disconnected');
+    controller.dispose();
+  });
+  it('does not let a late pairing response reconnect an unloaded owner or retain subscribers', async () => {
+    const pending = gate<{ status: number; body: unknown }>();
+    const request = vi.fn<HttpTransport['request']>().mockResolvedValueOnce(info).mockReturnValueOnce(pending.promise);
+    const controller = new ConnectionController({ request }, identity);
+    const listener = vi.fn(); const unsubscribe = controller.subscribe(listener);
+    const connecting = controller.connect('http://127.0.0.1:4567', code);
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+    unsubscribe(); const calls = listener.mock.calls.length;
+    controller.dispose(); pending.resolve(paired);
+    expect(await connecting).toBe(false);
+    expect(listener).toHaveBeenCalledTimes(calls);
+    expect(controller.state.phase).not.toBe('connected');
+  });
+  it('times out, rejects duplicate connect and ignores a late previous reply', async () => {
+    const pending = gate<{ status: number; body: unknown }>();
+    const request = vi.fn<HttpTransport['request']>().mockReturnValueOnce(pending.promise);
+    const controller = new ConnectionController({ request }, identity, 10);
+    const first = controller.connect('http://127.0.0.1:4567', code);
+    expect(await controller.connect('http://127.0.0.1:4567', code)).toBe(false);
+    expect(await first).toBe(false);
+    expect(controller.state.phase).toBe('error'); pending.resolve(info);
+    await Promise.resolve();
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(controller.state.phase).toBe('error'); controller.dispose();
+  });
+});
+
+it('keeps one bounded note-view request scoped to its owner and rejects late responses after unload', async () => {
+  const noteId = crypto.randomUUID();
+  const pending = gate<{ status: number; body: unknown }>();
+  const request = vi.fn<HttpTransport['request']>().mockResolvedValueOnce(info).mockResolvedValueOnce(paired).mockReturnValueOnce(pending.promise);
+  const controller = new ConnectionController({ request }, identity);
+  await controller.connect('http://127.0.0.1:4567', code);
+  const loading = controller.noteView(noteId);
+  expect(request).toHaveBeenCalledTimes(3);
+  expect(request.mock.calls[2]?.[0]).toContain(`/v1/notes/${noteId}/view?workspaceEpoch=${epoch}`);
+  controller.dispose();
+  pending.resolve({ status: 200, body: { workspaceEpoch: epoch, noteId, status: null, documents: { items: [], nextCursor: null } } });
+  await expect(loading).rejects.toThrow();
+});
+it('rejects a note view for another note even when the response shape is valid', async () => {
+  const request = vi.fn<HttpTransport['request']>().mockResolvedValueOnce(info).mockResolvedValueOnce(paired)
+    .mockResolvedValueOnce({ status: 200, body: { workspaceEpoch: epoch, noteId: crypto.randomUUID(), status: null, documents: { items: [], nextCursor: null } } });
+  const controller = new ConnectionController({ request }, identity);
+  await controller.connect('http://127.0.0.1:4567', code);
+  await expect(controller.noteView(crypto.randomUUID())).rejects.toThrow('ownership');
+  controller.dispose();
+});

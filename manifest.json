@@ -1,0 +1,9 @@
+{
+  "id": "memoro-sync",
+  "name": "Memoro",
+  "version": "0.1.0",
+  "minAppVersion": "1.13.4",
+  "description": "Send selected study material to Memoro and return to its source note.",
+  "author": "apostoll13th",
+  "isDesktopOnly": true
+}

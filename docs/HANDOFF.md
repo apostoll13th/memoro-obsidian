@@ -1,6 +1,43 @@
 # Implementation handoff
 
-Updated: 2026-09-13. Completed task: T132 (repository/bootstrap documentation).
+Updated: 2026-09-14. T136 Linux plugin shell is complete; T137 durable outbox is complete; T138 selection-to-learning is next.
+
+## Current T136 evidence
+
+A local private development shell now builds main.js with a desktop-only manifest,
+connection modal/settings, two commands, one status bar, device-local identity and
+memory-only session credentials. It is not a published release. Memoro T133–T135
+are implemented in the paired working tree; the protocol pin is provisional until
+an immutable release revision is recorded.
+
+Manual pairing initially failed with HTTP 400: spreading DeviceState sent extra
+filesystem/settings fields to Main's strict schema. Explicit request projection
+fixes this; a real-DeviceState regression failed before the fix and now passes.
+Plugin npm run check/build passes (8 tests in 2 files). The Memoro
+scripts/research/t136-obsidian-plugin-probe.mjs --connection-only mode passes against
+packaged Obsidian 1.13.4 and real Memoro for three pairing/reload cycles: stable
+identities, two commands and one status bar per load, forgotten session credentials,
+no plugin vault data and no user notes written. This is native transport/lifecycle
+evidence, not modal UI automation. The owner confirmed connection/reload works and authorized continuation.
+
+T137 now provides OutboxStore, OutboxWorker and the delivery-queue modal, with an
+exclusive Linux abstract-socket owner (Memoro ADR-0021). Commands and sent markers
+are fsynced before dispatch, receipts are validated and persisted, retries are bounded
+and old connection/epoch work remains frozen. A sent command cannot be labelled
+cancelled; explicit local tracking discard warns about possible remote completion.
+Export contains approved text and no session credentials. Limits are 100 retained
+entries/16 MiB and the existing 2 MiB HTTP command envelope.
+
+Plugin check/build passes 17 tests / 3 files, including real process-crash lease
+recovery, ambiguous storage failure, restart replay, response loss, cancellation,
+late responses, count/byte bounds and retry amplification. Main check passes
+522 tests / 92 files. The current production server does not advertise capture;
+queued unsent commands must not bypass capability negotiation. T138+ selection
+preview, capture/status/navigation remain unimplemented.
+
+## Historical T132 handoff
+
+The following section describes the original documentation-only bootstrap:
 Next dependency: Memoro T133 (accept ADR-0015 and freeze integration contract).
 Next plugin runtime task: T136, dependent on T133 and the T135 local API.
 
@@ -29,3 +66,78 @@ The canonical installation/publication guide is linked from README.md. Its sourc
 checked on 2026-09-13: current dedicated Obsidian submission docs specify the Community
 directory, while the sample README still mentions a historical obsidian-releases PR.
 Recheck the dedicated docs when actually shipping. No publication has occurred.
+
+Native Obsidian 1.13.4 + Memoro queue smoke passed three pair/reload cycles with
+one pending immutable command retained and capability gating respected. There are
+now three commands and one status bar per load. Modal UI automation remains separate.
+
+## T138 complete (2026-09-14)
+
+The plugin now has four commands, including Send selection to Memoro. It previews a
+bounded exact scalar selection, supports optional hidden answer/no-target passage,
+confirms device-registry identity, reads the scoped origin head and queues approval.
+Queue receipts expose Open in Memoro (separate idempotent navigation) and Return to
+source (validated same-vault identity, explicit confirmation after restart). Main owns
+all Source/document/target/receipt writes and retains raw bytes while mapping normalized
+Source locator coordinates. No external scheduler or history writes are introduced.
+
+Check/build: 19 tests / 4 plugin files, Memoro 528 tests / 93 files, 12/12 targeted
+Electron tests. The native Obsidian 1.13.4/Main pipeline smoke verifies one target,
+one receipt/reference, replay without duplicates, real editor opening and receipt
+retention across three plugin reloads. Optional owner capture-modal retest is pending;
+this is not release certification. T139 status/source-only actions are next.
+
+## T139 complete (2026-09-14)
+
+Six commands now include current-note status and source-only capture. The status
+modal uses one scoped bounded note-view query, shows linked/due counts and local
+last delivery, replaces 40-document pages, and offers capture/open actions. One
+plugin owner closes its modal and queue-modal children on unload/replacement;
+late reads cannot overwrite another note view. Scheduler ownership remains Main.
+
+Validation: plugin check/build 21 tests / 4 files, Main check 531 / 93; native Linux
+capture/source-only/status/open/three-reload smoke passed with one learning target,
+zero History/State writes, six commands and one status bar. Source-only receipts
+have no document and expose no misleading Open in Memoro document action.
+The owner's actual queue had one confirmed capture, no unconfirmed sent commands;
+the normal notice's unnecessary uncertainty wording is corrected. The manual T138
+launcher/artifact is kept separate from subsequent builds. T140 is next.
+
+## T140 offline recovery progress (2026-09-14)
+
+The local outbox envelope now preserves a non-secret approved destination and up to
+10,000 observed origin heads. Receipt and head updates are atomic. Existing envelope
+files default missing metadata safely. Offline approval retains the original binding
+and base; explicit disconnect clears approval, unload preserves it. Only transport
+failure permits fallback; protocol/authentication errors do not. Main rejects stale
+bases/epochs rather than silently retargeting an intent.
+
+Check/build: 23 tests / 4 files. Real Obsidian 1.13.4/Linux X11 plus Main passed offline
+modal approval, process crash/restart, injected lost commit response, result opening,
+one deliberate Good rating and return to the original note. One controller delivery
+caused two identical native-transport HTTP attempts and one persistent effect; no
+learning History/State existed before Good. The probe uses the installed command and
+modal button handler, not automated Ctrl+P. Owner manual capture already succeeded.
+Main's full Electron acceptance and immutable artifact pins remain open in T140.
+
+Owner pause, 2026-09-14: record evidence and resume tomorrow. Main's initial aggregate
+Electron run was 55/57; both failing tests passed in isolation with explicit
+1920x1080x24 Xvfb geometry, with no baseline/code change. Repeat the full run before
+closing T140, then prepare exact cross-repository pins and a matched private candidate.
+Keep the owner's verified T138 manual installation separate until then. Continue
+T141–T147 only after the vertical-slice gate, followed by Linux T148–T152. Public
+distribution/license decisions are not implied by permission to implement/test.
+
+
+## T140 immutable implementation pin (2026-09-20)
+
+Memoro implementation commit: `ae5947f33ba91c5830dbf096f680ee346d23d5cd`. PROTOCOL_PIN.json now references this
+committed schema/fixture; the vendored bytes are identical. check-protocol-pin.mjs
+verifies both local digests on every check; an optional Memoro checkout argument
+verifies the pinned Git objects as well. The candidate manifest records this repository's
+commit externally to avoid a self-referential commit hash. CI runs the same check/build.
+
+Native validation uses an isolated C-locale profile and records loaded API version
+1.13.4, Electron 43.1.1 and Chromium 150.0.7871.114. The installed owner vault remains
+untouched. Candidate packaging and final acceptance evidence live in Memoro's
+docs/04-planning/T140_CLOSEOUT.md once the final aggregate gate passes.

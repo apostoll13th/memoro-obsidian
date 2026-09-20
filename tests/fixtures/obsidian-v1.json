@@ -1,0 +1,17 @@
+{
+  "protocolVersion": 1,
+  "operation": "capture_selection",
+  "commandId": "10000000-0000-4000-8000-000000000001",
+  "workspaceEpoch": "10000000-0000-4000-8000-000000000002",
+  "connectionId": "10000000-0000-4000-8000-000000000003",
+  "origin": {
+    "vaultId": "10000000-0000-4000-8000-000000000004",
+    "noteId": "10000000-0000-4000-8000-000000000005",
+    "identityMode": "frontmatter",
+    "title": "Unicode fixture",
+    "pathHint": "Notes/Unicode.md"
+  },
+  "baseVersionId": null,
+  "snapshot": "A😀é A😀é",
+  "selection": { "start": 5, "end": 9, "exact": "A😀é" }
+}
