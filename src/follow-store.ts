@@ -33,6 +33,16 @@ export class FollowStore {
     if (enrollment.lifecycle === 'active') records.push({ enrollment, connectionId: pending.command.connectionId, path: pending.path });
     this.save({ ...this.value, records, pending: this.value.pending.filter(item => item.command.commandId !== commandId) });
   }
+  discardPending(commandId: string): void {
+    this.save({ ...this.value, pending: this.value.pending.filter(item => item.command.commandId !== commandId) });
+  }
+  renameHints(oldPath: string, newPath: string): void {
+    const rename = (path: string) => path === oldPath || path.startsWith(oldPath + '/') ? newPath + path.slice(oldPath.length) : path;
+    const next = { ...this.value, records: this.value.records.map(item => ({ ...item, path: rename(item.path) })),
+      pending: this.value.pending.map(item => ({ ...item, path: rename(item.path) })) };
+    if (JSON.stringify(next) !== JSON.stringify(this.value)) this.save(next);
+  }
+  available(): boolean { return !this.closed; }
   close(): void { this.closed = true; }
   private save(value: z.infer<typeof envelope>): void {
     if (this.closed) throw new Error('Follow storage unavailable; reload the plugin.');

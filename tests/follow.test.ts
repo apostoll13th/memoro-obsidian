@@ -86,3 +86,38 @@ it('observes only confirmed enrolled saved text and discards late reads after id
   await observer.flush(); await vi.waitFor(() => expect(delivered).toHaveLength(1));
   expect(delivered[0]).toMatchObject({ operation: 'observe_note', snapshot: '# Latest', enrollmentId: f.enrollment.id });
 });
+
+it('updates rename hints without rewriting pending permission commands and relinks a new epoch explicitly', () => {
+  const f = fixture();
+  const pending = { ...f.command, commandId: randomUUID() };
+  f.follows.prepare(pending, 'Note.md');
+  f.follows.renameHints('Note.md', 'Folder/Renamed.md');
+  const reopened = new FollowStore(f.directory, f.vaultId);
+  expect(reopened.list()[0]?.path).toBe('Folder/Renamed.md');
+  expect(reopened.pending()[0]).toEqual({ path: 'Folder/Renamed.md', command: pending });
+  const newEpoch = randomUUID(); const newConnection = randomUUID();
+  reopened.discardPending(pending.commandId);
+  const relink = { ...pending, commandId: randomUUID(), connectionId: newConnection, workspaceEpoch: newEpoch };
+  reopened.prepare(relink, 'Folder/Renamed.md');
+  const enrollment = { ...f.enrollment, id: randomUUID(), workspaceEpoch: newEpoch };
+  reopened.confirm(relink.commandId, enrollment);
+  expect(reopened.list()[0]).toMatchObject({ connectionId: newConnection, enrollment: { id: enrollment.id, workspaceEpoch: newEpoch } });
+  // Permission replacement never mutates the separate old delivery body.
+  f.store.enqueueObservation(f.observation);
+  expect(new OutboxStore(f.directory, f.vaultId).list()[0]?.command).toEqual(f.observation);
+});
+
+it('requires explicit registry recovery and does not infer identity from a reused path', async () => {
+  const { NoteRegistry } = await import('../src/note-registry');
+  const f = fixture(); const registry = new NoteRegistry(f.directory, f.vaultId);
+  registry.confirmProperty(f.noteId, 'Original.md');
+  registry.rename('Original.md', 'Folder/Moved.md');
+  expect(registry.find(f.noteId)).toMatchObject({ path: 'Folder/Moved.md', confirmed: true });
+  registry.forgetLiveIdentity('Folder/Moved.md');
+  expect(registry.lookup('Folder/Moved.md')?.confirmed).toBe(false);
+  const reopened = new NoteRegistry(f.directory, f.vaultId);
+  expect(reopened.lookup('Folder/Moved.md')?.confirmed).toBe(false);
+  reopened.confirmProperty(f.noteId, 'Restored.md');
+  expect(reopened.find(f.noteId)).toMatchObject({ path: 'Restored.md', confirmed: true });
+  expect(() => reopened.confirmProperty(f.noteId, 'Copy.md')).toThrow('another path');
+});

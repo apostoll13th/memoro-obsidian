@@ -35,7 +35,7 @@ export class NoteObserver {
   reconcile(): void { for (const record of this.follows.list()) this.dirty.add(record.enrollment.noteId); this.schedule(); }
   dispose(): void { this.retired = true; this.generation++; clearTimeout(this.timer); this.unsubscribe(); this.unsubscribeQueue(); this.follows.close(); }
   private permitted(record: FollowRecord): boolean {
-    return record.enrollment.lifecycle === 'active' && record.connectionId === this.connection.state.connectionId &&
+    return this.follows.available() && record.enrollment.lifecycle === 'active' && record.connectionId === this.connection.state.connectionId &&
       record.enrollment.workspaceEpoch === this.connection.state.workspaceEpoch &&
       !this.follows.pending().some(item => item.command.operation !== 'follow' && item.command.enrollmentId === record.enrollment.id);
   }

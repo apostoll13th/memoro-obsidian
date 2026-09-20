@@ -12,7 +12,7 @@ export class FollowModal extends Modal {
   constructor(app: App, private readonly file: TFile, private readonly snapshot: string,
     private readonly connection: ConnectionController, private readonly follows: FollowStore,
     private readonly registry: NoteRegistry, private readonly observer: NoteObserver,
-    private readonly outbox: OutboxWorker, private readonly confirmFile: (noteId: string, file: TFile) => void) { super(app); }
+    private readonly outbox: OutboxWorker, private readonly confirmFile: (noteId: string, file: TFile) => void, private readonly stableIdentity: () => string | undefined) { super(app); }
   onOpen(): void {
     this.setTitle('Follow this note in Memoro');
     const path = this.file.path;
@@ -21,6 +21,15 @@ export class FollowModal extends Modal {
     this.contentEl.createEl('p', { text: `Saved preview: ${new TextEncoder().encode(this.snapshot).byteLength} bytes. Unsaved editor changes must be saved before approval.` });
     this.contentEl.createEl('pre', { text: this.snapshot, attr: { 'aria-label': 'Whole-note saved preview' } });
     const prior = this.registry.lookup(path);
+    const stable = this.stableIdentity();
+    let relinkProperty = false;
+    let relinkWorkspace = false;
+    if (!prior && stable) new Setting(this.contentEl).setName('Relink the existing memoro_id')
+      .setDesc('This note has one unique stable identity. Confirm it is the original note; copied vaults keep their own vault identity.')
+      .addToggle(toggle => toggle.onChange(value => { relinkProperty = value; }));
+    new Setting(this.contentEl).setName('Relink to the current workspace/connection')
+      .setDesc('Use only after a restore or deliberate connection replacement. Resolve/export/discard old queued work first. No saved learning data is moved.')
+      .addToggle(toggle => toggle.onChange(value => { relinkWorkspace = value; }));
     let confirmed = !prior || prior.confirmed;
     if (prior && !prior.confirmed) new Setting(this.contentEl).setName('This is the same previously linked note')
       .setDesc('Confirm identity after restart. A reused path or a copied note is not proof.')
@@ -42,13 +51,20 @@ export class FollowModal extends Modal {
       if (!saved.length || new TextEncoder().encode(saved).byteLength > 1024 * 1024) throw new Error('Approve a non-empty saved note no larger than 1 MiB.');
       if (saved !== this.snapshot || (editor?.file === this.file && editor.editor.getValue() !== saved)) throw new Error('Note changed or has unsaved edits. Save and reopen the preview.');
       if (this.registry.lookup(path)?.noteId !== prior?.noteId) throw new Error('Note identity changed. Reopen the preview.');
-      const noteId = this.registry.enroll(path, !!prior);
+      const property = this.app.metadataCache.getFileCache(this.file)?.frontmatter?.['memoro_id'] as unknown;
+      if (property !== undefined && (!stable || this.stableIdentity() !== stable || (prior && prior.noteId !== stable))) throw new Error('Stable identity is ambiguous, changed or conflicts with this registry. Resolve the copy first.');
+      if (!prior && stable && !relinkProperty) throw new Error('Confirm relinking this existing stable identity, or give the copy an independent identity.');
+      if (!prior && stable) this.registry.confirmProperty(stable, path);
+      const noteId = !prior && stable ? stable : this.registry.enroll(path, !!prior);
       const existing = this.follows.list().find(item => item.enrollment.noteId === noteId);
-      if (existing && (existing.connectionId !== owner.connectionId || existing.enrollment.workspaceEpoch !== owner.workspaceEpoch)) throw new Error('Previous follow belongs to another connection or workspace. Explicit relinking is required.');
+      if (existing && (existing.connectionId !== owner.connectionId || existing.enrollment.workspaceEpoch !== owner.workspaceEpoch)) {
+        if (!relinkWorkspace) throw new Error('Explicitly confirm relinking to this workspace/connection.');
+        if (this.outbox.store.list().some(item => !item.receipt && item.command.origin.noteId === noteId)) throw new Error('Resolve, export or explicitly discard old queue tracking first. Old commands cannot target this workspace.');
+      }
       const pending = this.follows.pending().find(item => item.path === path);
       if (pending && pending.command.operation !== 'follow') throw new Error('Resolve the pending permission change first.');
       const command = pending?.command ?? { protocolVersion: 1 as const, operation: 'follow' as const, commandId: randomUUID(),
-        connectionId: owner.connectionId!, workspaceEpoch: owner.workspaceEpoch!, noteId, identityMode: existing?.enrollment.identityMode ?? prior?.identityMode ?? 'device_registry' as const };
+        connectionId: owner.connectionId!, workspaceEpoch: owner.workspaceEpoch!, noteId, identityMode: existing?.enrollment.identityMode ?? this.registry.find(noteId)?.identityMode ?? 'device_registry' as const };
       if (!pending) this.follows.prepare(command, path);
       const enrollment = await this.connection.changeEnrollment(command);
       if (this.retired) return;
@@ -70,6 +86,28 @@ export class FollowModal extends Modal {
         if (this.retired) return;
         this.follows.confirm(command.commandId, result);
         new Notice('Following stopped. Saved sources and learning history are retained.'); this.close();
+      })));
+    const oldPending = this.follows.pending().filter(item => item.path === path &&
+      (item.command.connectionId !== this.connection.state.connectionId || item.command.workspaceEpoch !== this.connection.state.workspaceEpoch));
+    if (oldPending.length) new Setting(this.contentEl).setName('Previous permission request cannot be reconciled here')
+      .setDesc('Discarding local tracking does not cancel a request that may have completed. Disable integration in the old workspace if necessary. Saved material is retained.')
+      .addButton(button => button.setButtonText('Discard old permission tracking').onClick(() => {
+        for (const item of oldPending) this.follows.discardPending(item.command.commandId);
+        new Notice('Old tracking discarded locally. Reopen the preview to relink explicitly.'); this.close();
+      }));
+    let copyConfirmed = false;
+    new Setting(this.contentEl).setName('This is an independent copy')
+      .setDesc('Creates a new memoro_id property and local identity for this file. Existing Memoro material stays with the original identity; no import occurs until you approve a new preview.')
+      .addToggle(toggle => toggle.onChange(value => { copyConfirmed = value; }))
+      .addButton(button => button.setButtonText('Give this copy a new identity').onClick(() => void run(async () => {
+        if (!copyConfirmed) throw new Error('Confirm that this file is an independent copy.');
+        if (this.file.path !== path || this.app.vault.getAbstractFileByPath(path) !== this.file) throw new Error('File moved or was replaced.');
+        if (this.outbox.store.list().some(item => !item.receipt && item.command.origin.noteId === prior?.noteId)) throw new Error('Resolve existing note operations before replacing its local identity.');
+        const noteId = randomUUID();
+        await this.app.fileManager.processFrontMatter(this.file, (properties: Record<string, unknown>) => { properties['memoro_id'] = noteId; });
+        if (this.retired) return;
+        this.registry.confirmProperty(noteId, path); this.confirmFile(noteId, this.file);
+        new Notice('Independent identity created. Reopen Follow to approve its full saved snapshot.'); this.close();
       })));
     if (prior) new Setting(this.contentEl).setName('Keep identity through offline moves')
       .setDesc('Optional: add memoro_id to this note using Obsidian properties. Other properties are retained. Duplicate IDs pause delivery. Resolve the delivery queue first.')

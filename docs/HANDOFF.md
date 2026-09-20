@@ -1,5 +1,18 @@
 # Implementation handoff
 
+## T145 identity/recovery follow-up (2026-09-20)
+
+Follow preview supports explicit relinking after workspace epoch/connection replacement,
+recovery from a unique stable property after registry loss, and a separate independent-copy
+identity action through the public property API. Old pending permission tracking requires
+an explicit discard warning; old delivery commands never change owner/body. Rename updates
+local navigation hints without rewriting permission intent. Deletion/recreation invalidates
+live identity and retains Memoro data. Incomplete/colliding metadata cannot grant delivery.
+
+Fast plugin check passes 29 tests/5 files; Main storage regression covers origin metadata
+transition with the same Source and rejects old enrollment IDs after restore. No native
+rename/delete/reinstall test was run; T147 records that separate acceptance gate.
+
 ## Current T142 implementation (2026-09-20)
 
 Opt-in Follow/Stop following sends saved whole Markdown (including properties, without

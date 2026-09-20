@@ -34,6 +34,12 @@ export class NoteRegistry {
     this.save([...this.records.filter(item => item.path !== path), { path, noteId, identityMode: 'device_registry' }]);
     this.confirmed.add(noteId); return noteId;
   }
+  confirmProperty(noteId: string, path: string): void {
+    z.uuid().parse(noteId);
+    if (this.records.some(item => item.noteId === noteId && item.path !== path && this.confirmed.has(noteId))) throw new Error('This identity is already confirmed at another path. Resolve the duplicate first.');
+    this.save([...this.records.filter(item => item.path !== path && item.noteId !== noteId), { path, noteId, identityMode: 'frontmatter' }]);
+    this.confirmed.add(noteId);
+  }
   bindProperty(noteId: string, path: string): void {
     const existing = this.records.find(item => item.noteId === noteId);
     if (!existing || this.records.some(item => item.path === path && item.noteId !== noteId)) throw new Error('Resolve conflicting note identity before relinking.');
