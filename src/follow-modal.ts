@@ -16,6 +16,7 @@ export class FollowModal extends Modal {
   onOpen(): void {
     this.setTitle('Follow this note in Memoro');
     const path = this.file.path;
+    const previewOwner = this.connection.state;
     this.contentEl.createEl('p', { text: `Vault: ${this.app.vault.getName()} · Note: ${path} · Destination: ${this.connection.state.workspaceLabel ?? 'Not connected'}` });
     this.contentEl.createEl('p', { text: 'Send this entire saved Markdown and future saved changes. Frontmatter is included; attachments and embedded notes are not expanded. This creates source versions, not learning tasks. Your note is not modified. Stop following retains saved material.' });
     this.contentEl.createEl('p', { text: `Saved preview: ${new TextEncoder().encode(this.snapshot).byteLength} bytes. Unsaved editor changes must be saved before approval.` });
@@ -42,6 +43,7 @@ export class FollowModal extends Modal {
     };
     new Setting(this.contentEl).addButton(button => button.setButtonText('Approve whole note and follow').setCta().onClick(() => void run(async () => {
       const owner = this.connection.state;
+      if (owner.connectionId !== previewOwner.connectionId || owner.workspaceEpoch !== previewOwner.workspaceEpoch) throw new Error('Destination changed after preview. Reopen it before approving.');
       if (owner.phase !== 'connected' || !owner.grantedScopes?.includes('observe') || !owner.capabilities?.includes('observe_note')) throw new Error('Pair with whole-note permission in both apps first. Resolve the old queue before changing scopes.');
       if (!confirmed) throw new Error('Confirm this is the same note, or resolve its identity before following.');
       if (this.file.path !== path || this.app.vault.getAbstractFileByPath(path) !== this.file) throw new Error('Note moved or was replaced. Reopen the preview.');

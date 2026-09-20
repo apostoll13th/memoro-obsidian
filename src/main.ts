@@ -1,3 +1,4 @@
+import { BulkFollowModal } from './bulk-follow-modal';
 import { uniqueNoteIdentities } from './identity-inventory';
 import { FollowStore, type FollowRecord } from './follow-store';
 import { NoteObserver } from './note-observer';
@@ -90,6 +91,10 @@ export default class MemoroPlugin extends Plugin {
       this.propertyPaths.clear(); this.inventoryGeneration++;
       const identity = this.registry?.lookup(file.path); if (identity) this.observer?.changed(identity.noteId);
     }));
+    this.addCommand({ id: 'follow-scope', name: 'Preview notes to follow by folder or tag', callback: () => {
+      if (this.connection && this.follows && this.registry && this.observer) this.showModal(new BulkFollowModal(this.app, this.connection, this.follows, this.registry, this.observer,
+        (noteId, file) => { this.confirmedFiles.set(noteId, file); }));
+    } });
     this.addCommand({ id: 'follow-note', name: 'Follow or stop following current note', callback: () => {
       const file = this.app.workspace.getActiveFile();
       if (!file || file.extension !== 'md' || file.stat.size > 1024 * 1024) { new Notice('Open a Markdown note no larger than 1 MiB.'); return; }

@@ -121,3 +121,13 @@ it('requires explicit registry recovery and does not infer identity from a reuse
   expect(reopened.find(f.noteId)).toMatchObject({ path: 'Restored.md', confirmed: true });
   expect(() => reopened.confirmProperty(f.noteId, 'Copy.md')).toThrow('another path');
 });
+
+it('selects a fixed bounded folder/tag set with exclusions before any note reads', async () => {
+  const { selectFollowScope } = await import('../src/follow-scope');
+  const notes = [{ path: 'Class/A.md', tags: ['#learn'] }, { path: 'Class/Private/B.md', tags: ['#learn'] }, { path: 'Other/C.md', tags: ['#later'] }];
+  expect(selectFollowScope(notes, { kind: 'folder', value: 'Class', exclusions: ['Class/Private'] })).toEqual(['Class/A.md']);
+  expect(selectFollowScope(notes, { kind: 'tag', value: 'learn', exclusions: ['Class/A.md'] })).toEqual(['Class/Private/B.md']);
+  expect(selectFollowScope(notes, { kind: 'note', value: 'Other/C.md', exclusions: [] })).toEqual(['Other/C.md']);
+  expect(() => selectFollowScope(Array.from({ length: 11 }, (_, index) => ({ path: `Class/${index}.md`, tags: [] })), { kind: 'folder', value: 'Class', exclusions: [] })).toThrow('ten notes');
+  expect(() => selectFollowScope(notes, { kind: 'folder', value: '/', exclusions: [] })).toThrow('explicit');
+});

@@ -1,5 +1,16 @@
 # Implementation handoff
 
+## T146 bounded approval and triage (2026-09-20)
+
+A fixed note/folder/tag selection previews at most ten saved files/4 MiB, with path-prefix
+exclusions before reading. Existing registry identities need explicit confirmation; stable
+property notes use individual Follow. Each file is revalidated before permission creation.
+Partial success is explicit and lost enrollment replies recover through individual Follow.
+Previewed destination connection/epoch is fenced in both individual and bulk dialogs.
+No new note is followed merely because its folder/tag later changes. Metadata is not
+mirrored into Memoro folders/decks/tags. Main adds keyset Incoming/Updates library filters.
+Fast check passed 30 tests/5 files; no native large-vault or modal/a11y test was launched.
+
 ## T145 identity/recovery follow-up (2026-09-20)
 
 Follow preview supports explicit relinking after workspace epoch/connection replacement,
