@@ -10,6 +10,16 @@
   private Memoro packages, open its SQLite files or mutate scheduler/history directly.
 - Never commit vault contents, tokens or private fixtures. Test only in disposable vaults.
 - Preserve user changes and follow the existing GitHub repository-local identity.
-- Run git diff --check for documentation changes. Once T136 defines the build, run its
-  required check/build suites and appropriate two-app acceptance for runtime changes.
+- Documentation-only: git diff --check and relevant links/config validation; no full suite.
+- Code: run relevant fast tests/typecheck/lint/build as affected. Use npm run check
+  once for cross-cutting changes or an explicit full-check request. Reuse unchanged evidence.
+- Native Obsidian/Electron, two-app probes, screenshots and expensive stress tests
+  require an explicit owner signal for that task/suite. Commit/push requests and old
+  acceptance checklists do not authorize app launches or automatic heavy reruns.
+- Write long output to local logs and report compact results/bounded error excerpts.
+  Diagnose failures before requesting another heavy run; do not loop retries.
+- Report deferred/not-run checks honestly; pending required evidence prevents claiming
+  full milestone acceptance, but does not prevent finishing authorized code/docs.
+- Follow Memoro docs/03-development/TESTING.md (T162) for the shared execution policy.
+  Plugin CI check/build is fast and stays automatic; it does not launch Obsidian.
 - Update docs/HANDOFF.md with completed evidence and remaining scope.

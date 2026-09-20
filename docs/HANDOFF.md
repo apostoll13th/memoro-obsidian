@@ -156,3 +156,13 @@ Memoro T141 now specifies the whole-note enrollment/identity lifecycle in
 docs/features/OBSIDIAN_LINKED_NOTES.md and ADR-0022. Next: T142, with new per-note
 permission storage, explicit scope checks, frozen enrollment routes and resource budgets
 before following is advertised. No watcher or automatic full-note transfer exists yet.
+
+
+## T162 owner test policy (2026-09-20)
+
+App-launch/native two-app/screenshot/stress validation is now opt-in per task/suite.
+Do not infer authorization from old T140/T148 gates or commit/push instructions.
+Default to relevant fast checks, compact log summaries and no unchanged reruns.
+Documentation changes require only whitespace/link/config validation. Plugin CI
+check/build remains automatic and does not launch apps. Follow the shared Memoro
+TESTING.md execution policy; skipped heavy checks are not successful test evidence.
