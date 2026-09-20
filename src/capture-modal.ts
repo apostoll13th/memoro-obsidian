@@ -70,7 +70,7 @@ export class CaptureModal extends Modal {
           if (this.file.path !== this.originalPath || this.app.vault.getAbstractFileByPath(this.originalPath) !== this.file) throw new Error('Note changed identity during approval. Reopen the preview.');
           const command = obsidianCommandSchema.parse({ protocolVersion: 1, operation: 'capture_selection', commandId: randomUUID(),
             workspaceEpoch: owner.workspaceEpoch, connectionId: owner.connectionId,
-            origin: { vaultId: this.vaultId, noteId, identityMode: 'device_registry', title: this.file.basename, pathHint: this.originalPath },
+            origin: { vaultId: this.vaultId, noteId, identityMode: this.registry.find(noteId)?.identityMode ?? 'device_registry', title: this.file.basename, pathHint: this.originalPath },
             baseVersionId, ...this.preview, mode: this.mode, answer: this.mode === 'learning' && useAnswer ? answer : null });
           this.outbox.enqueue(command);
           new Notice('Selection saved for delivery. Open Memoro delivery queue to check its status.'); this.close();

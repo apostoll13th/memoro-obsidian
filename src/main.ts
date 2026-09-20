@@ -1,4 +1,8 @@
-import { FileSystemAdapter, MarkdownView, Modal, Notice, Plugin, PluginSettingTab, Setting, requestUrl, type App, type Editor, type MarkdownFileInfo } from 'obsidian';
+import { uniqueNoteIdentities } from './identity-inventory';
+import { FollowStore, type FollowRecord } from './follow-store';
+import { NoteObserver } from './note-observer';
+import { FollowModal } from './follow-modal';
+import { FileSystemAdapter, MarkdownView, Modal, Notice, Plugin, PluginSettingTab, Setting, requestUrl, type App, type Editor, type TFile, type MarkdownFileInfo } from 'obsidian';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { ProtocolFailure, ConnectionController, validateEndpoint, type HttpTransport } from './connection';
@@ -30,8 +34,13 @@ export default class MemoroPlugin extends Plugin {
   device: DeviceState | undefined;
   outbox: OutboxWorker | undefined;
   registry: NoteRegistry | undefined;
+  follows: FollowStore | undefined;
+  observer: NoteObserver | undefined;
+  private readonly confirmedFiles = new Map<string, TFile>();
   private releaseOutbox: (() => Promise<void>) | undefined;
   private unloaded = false;
+  private inventoryGeneration = 0;
+  private propertyPaths = new Map<string, string>();
   private modal: Modal | undefined;
   private showModal(modal: Modal): void { this.modal?.close(); this.modal = modal; modal.open(); }
 
@@ -52,6 +61,44 @@ export default class MemoroPlugin extends Plugin {
     catch (error) { await release(); this.releaseOutbox = undefined; throw error; }
     this.connection = new ConnectionController(transport, this.device);
     this.outbox = new OutboxWorker(store, this.connection);
+    this.follows = new FollowStore(this.device.directory, this.device.vaultId);
+    const confirmed = (record: FollowRecord) => {
+      const identity = this.registry?.find(record.enrollment.noteId);
+      if (record.enrollment.identityMode === 'frontmatter' && this.propertyPaths.get(record.enrollment.noteId) !== identity?.path) return false;
+      return !!identity?.confirmed && this.confirmedFiles.get(identity.noteId) === this.app.vault.getAbstractFileByPath(identity.path);
+    };
+    this.observer = new NoteObserver(this.follows, this.connection, this.outbox, {
+      permitted: confirmed,
+      read: async record => {
+        if (!confirmed(record)) throw new Error('Confirm note identity before observing.');
+        const file = this.confirmedFiles.get(record.enrollment.noteId)!;
+        if (file.stat.size > 1024 * 1024) throw new Error('Note exceeds 1 MiB.');
+        const text = await this.app.vault.read(file);
+        const editor = this.app.workspace.getActiveViewOfType(MarkdownView);
+        if (editor?.file === file && editor.editor.getValue() !== text) throw new Error('Save editor changes before delivery.');
+        return { text, path: file.path, title: file.basename };
+      },
+    });
+    const refreshInventory = () => { this.propertyPaths.clear(); const generation = ++this.inventoryGeneration; void this.refreshProperties(generation); };
+    this.registerEvent(this.app.metadataCache.on('changed', refreshInventory));
+    this.registerEvent(this.app.metadataCache.on('resolved', refreshInventory));
+    this.registerEvent(this.app.vault.on('create', refreshInventory));
+    this.registerEvent(this.app.vault.on('delete', refreshInventory));
+    this.registerEvent(this.app.vault.on('rename', refreshInventory));
+    refreshInventory();
+    this.registerEvent(this.app.vault.on('modify', file => {
+      this.propertyPaths.clear(); this.inventoryGeneration++;
+      const identity = this.registry?.lookup(file.path); if (identity) this.observer?.changed(identity.noteId);
+    }));
+    this.addCommand({ id: 'follow-note', name: 'Follow or stop following current note', callback: () => {
+      const file = this.app.workspace.getActiveFile();
+      if (!file || file.extension !== 'md' || file.stat.size > 1024 * 1024) { new Notice('Open a Markdown note no larger than 1 MiB.'); return; }
+      void this.app.vault.read(file).then(text => {
+        if (this.unloaded || !this.connection || !this.follows || !this.registry || !this.observer || !this.outbox) return;
+        this.showModal(new FollowModal(this.app, file, text, this.connection, this.follows, this.registry, this.observer, this.outbox,
+          (noteId, approved) => { this.confirmedFiles.set(noteId, approved); refreshInventory(); }));
+      }).catch(() => new Notice('Cannot read the saved note.'));
+    } });
     this.registerEvent(this.app.vault.on('rename', (file, oldPath) => {
       try { this.registry?.rename(oldPath, file.path); } catch { new Notice('Memoro note identity needs explicit relinking. Reload the plugin before capturing.'); this.registry?.close(); }
     }));
@@ -83,8 +130,30 @@ export default class MemoroPlugin extends Plugin {
     this.addCommand({ id: 'connect', name: 'Connect to Memoro', callback: () => this.showModal(new ConnectionModal(this.app, this)) });
     this.addCommand({ id: 'disconnect', name: 'Disconnect and revoke Memoro access', callback: () => { void this.connection?.disconnect(); } });
   }
+  private async refreshProperties(generation: number): Promise<void> {
+    try {
+      const files = this.app.vault.getMarkdownFiles();
+      if (files.length > 10000) return;
+      const metadata = files.map(file => { const cache = this.app.metadataCache.getFileCache(file);
+        return { path: file.path, ready: cache !== null, identity: cache?.frontmatter?.['memoro_id'] as unknown }; });
+      const unique = await uniqueNoteIdentities(metadata, () => !this.unloaded && this.inventoryGeneration === generation);
+      if (this.unloaded || this.inventoryGeneration !== generation) return;
+      this.propertyPaths = unique;
+      for (const record of this.follows?.list() ?? []) {
+        if (record.enrollment.identityMode !== 'frontmatter') continue;
+        const path = unique.get(record.enrollment.noteId);
+        const file = files.find(candidate => candidate.path === path);
+        if (!path || !file) continue;
+        this.registry?.bindProperty(record.enrollment.noteId, path);
+        this.confirmedFiles.set(record.enrollment.noteId, file);
+      }
+      this.observer?.reconcile(); this.outbox?.wake();
+    } catch { /* Incomplete or ambiguous inventory retains no property authority. */ }
+  }
   onunload(): void {
     this.unloaded = true; this.modal?.close(); this.modal = undefined;
+    this.observer?.dispose(); this.observer = undefined;
+    this.confirmedFiles.clear();
     this.outbox?.dispose(); this.outbox = undefined;
     this.registry?.close(); this.registry = undefined;
     // Forget session credentials; preserve connection identity so an outbox can resume after explicit pairing.
@@ -110,7 +179,8 @@ function renderConnection(container: HTMLElement, plugin: MemoroPlugin): () => v
   if (!connection || !device) { container.createEl('p', { text: 'Memoro is unavailable on this device.' }); return () => undefined; }
   container.createEl('p', { text: 'Linux only. Enable Obsidian integration in Memoro and create a one-use pairing code.' });
   container.createEl('p', { text: 'Reconnect after restarting either app. Tokens remain in session memory; no credentials are saved in your vault.' });
-  let endpoint = device.endpoint; let code = '';
+  let endpoint = device.endpoint; let code = ''; let allowObserve = false;
+  new Setting(container).setName('Allow following individually approved notes').setDesc('Also enable whole-note permission in Memoro. Changing grants replaces the connection; resolve all queued work first.').addToggle(toggle => toggle.onChange(value => { allowObserve = value; }));
   new Setting(container).setName('Local Memoro endpoint').setDesc('Copy the address displayed in Memoro.').addText(input => {
     input.setPlaceholder('http://127.0.0.1:port').setValue(endpoint).onChange(value => { endpoint = value; });
     input.inputEl.setAttribute('aria-label', 'Local Memoro endpoint');
@@ -126,7 +196,8 @@ function renderConnection(container: HTMLElement, plugin: MemoroPlugin): () => v
     .addButton(button => {
       connectButton = button.buttonEl;
       button.setButtonText('Connect').setCta().onClick(async () => {
-        try { const validated = validateEndpoint(endpoint); device.saveEndpoint(validated); await connection.connect(validated, code); }
+        try { const validated = validateEndpoint(endpoint); if (plugin.outbox?.store.list().some(entry => !entry.receipt) && allowObserve !== (plugin.outbox.store.savedOwner()?.grantedScopes?.includes('observe') ?? false)) throw new Error('Resolve queued operations before changing scopes.');
+          device.saveEndpoint(validated); await connection.connect(validated, code, allowObserve); }
         catch { new Notice('Check the local endpoint and device state permissions.'); }
       });
     }).addButton(button => button.setButtonText('Disconnect and revoke').onClick(() => { void connection.disconnect(); }));

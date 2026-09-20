@@ -6,7 +6,8 @@ import { readPrivateJson, writePrivateJson } from './device-state';
 const entrySchema = z.strictObject({ command: obsidianCommandSchema, sent: z.boolean(),
   receipt: obsidianReceiptSchema.nullable() });
 const ownerSchema = z.strictObject({ connectionId: z.uuid(), workspaceEpoch: z.uuid(), workspaceLabel: z.string().min(1).max(256),
-  capabilities: z.array(z.enum(['capture_selection', 'observe_note', 'status'])).max(3) });
+  capabilities: z.array(z.enum(['capture_selection', 'observe_note', 'status'])).max(3),
+  grantedScopes: z.array(z.enum(['capture', 'status', 'observe'])).max(3).optional() });
 const headSchema = z.strictObject({ connectionId: z.uuid(), workspaceEpoch: z.uuid(), noteId: z.uuid(), sourceVersionId: z.uuid().nullable() });
 const fileSchema = z.strictObject({ version: z.literal(1), entries: z.array(entrySchema).max(100),
   owner: ownerSchema.nullable().default(null), heads: z.array(headSchema).max(10000).default([]) });
@@ -57,6 +58,19 @@ export class OutboxStore {
     if (command.origin.vaultId !== this.vaultId) throw new Error('Outbox vault identity mismatch');
     if (this.value.some(entry => entry.command.commandId === command.commandId)) throw new Error('Command already queued');
     this.save([...this.value, { command, sent: false, receipt: null }]);
+  }
+  enqueueObservation(input: Extract<ObsidianCommand, { operation: 'observe_note' }>): void {
+    const command = obsidianCommandSchema.parse(input);
+    if (command.operation !== 'observe_note' || command.origin.vaultId !== this.vaultId) throw new Error('Invalid observation owner');
+    if (Buffer.byteLength(JSON.stringify(command)) > 2 * 1024 * 1024) throw new Error('Command exceeds the HTTP body limit');
+    if (this.value.some(entry => entry.command.commandId === command.commandId)) throw new Error('Command already queued');
+    const sameNote = (entry: OutboxEntry) => entry.command.connectionId === command.connectionId &&
+      entry.command.workspaceEpoch === command.workspaceEpoch && entry.command.origin.noteId === command.origin.noteId;
+    if (this.value.some(entry => sameNote(entry) && entry.sent && !entry.receipt)) throw new Error('Resolve the previous note delivery before observing again.');
+    // Only automatic unsent observations can be replaced. Explicit captures and all
+    // sent bodies remain immutable; replacement has a fresh command identity.
+    const retained = this.value.filter(entry => !(sameNote(entry) && !entry.sent && entry.command.operation === 'observe_note'));
+    this.save([...retained, { command, sent: false, receipt: null }]);
   }
   markSent(commandId: string): void {
     this.update(commandId, entry => ({ ...entry, sent: true }));

@@ -6,6 +6,8 @@ import type { OutboxStore} from './outbox';
 import { type OutboxEntry } from './outbox';
 
 export class OutboxWorker {
+  private observationAdmission: (command: Extract<ObsidianCommand, { operation: 'observe_note' }>) => boolean = () => false;
+  setObservationAdmission(check: typeof this.observationAdmission): void { this.observationAdmission = check; }
   private running = false;
   private storageFailed = false;
   private disposed = false;
@@ -21,7 +23,8 @@ export class OutboxWorker {
     this.unsubscribe = connection.subscribe(state => {
       try {
         if (state.phase === 'connected') this.store.rememberOwner({ connectionId: state.connectionId!, workspaceEpoch: state.workspaceEpoch!,
-          workspaceLabel: state.workspaceLabel!, capabilities: [...state.capabilities ?? []] as OutboxOwner['capabilities'] });
+          workspaceLabel: state.workspaceLabel!, capabilities: [...state.capabilities ?? []] as OutboxOwner['capabilities'],
+          grantedScopes: [...state.grantedScopes ?? ['capture', 'status']] as NonNullable<OutboxOwner['grantedScopes']> });
         else if (state.phase === 'disconnected' && previous !== 'disconnected') this.store.rememberOwner(null);
       } catch { this.storageFailed = true; }
       previous = state.phase; this.wake(); this.changed();
@@ -42,7 +45,8 @@ export class OutboxWorker {
   wake(): void {
     if (this.disposed || this.storageFailed || this.running || this.timer || this.connection.state.phase !== 'connected') return;
     const entry = this.store.list().find(item => !item.receipt && !this.paused.has(item.command.commandId) && this.matches(item) &&
-      (item.sent || this.connection.state.capabilities?.includes(item.command.operation)));
+      (item.sent || (this.connection.state.capabilities?.includes(item.command.operation) &&
+        (item.command.operation !== 'observe_note' || this.observationAdmission(item.command)))));
     if (!entry) { this.changed(); return; }
     this.running = true;
     void this.run(entry);
@@ -78,6 +82,9 @@ export class OutboxWorker {
       }
       if (!this.connection.state.capabilities?.includes(entry.command.operation)) {
         this.paused.add(id); this.messages.set(id, 'Memoro does not yet support this operation. Check status or retry after upgrading.'); return;
+      }
+      if (entry.command.operation === 'observe_note' && !this.observationAdmission(entry.command)) {
+        this.paused.add(id); this.messages.set(id, 'Observation paused: confirm note identity and follow permission.'); return;
       }
       // Durable uncertainty marker precedes every first POST, even a synchronous failure.
       this.store.markSent(id);

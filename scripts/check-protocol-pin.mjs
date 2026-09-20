@@ -19,3 +19,17 @@ for (const [local, upstream, expected] of files) {
   }
 }
 console.log(`Protocol v1 fixture/schema verified; Memoro ${pin.memoroBaseCommit}`);
+
+if (pin.enrollmentExtension) {
+  const extension = pin.enrollmentExtension;
+  assert.match(extension.memoroCommit, /^[a-f0-9]{40}$/);
+  for (const [local, upstream, expected] of [
+    ['src/obsidian-enrollment.ts', 'packages/contracts/src/obsidian-enrollment.ts', extension.schemaSha256],
+    ['tests/fixtures/obsidian-enrollment-v1.json', 'packages/contracts/tests/fixtures/obsidian-enrollment-v1.json', extension.fixtureSha256],
+  ]) {
+    const bytes = readFileSync(local);
+    assert.equal(createHash('sha256').update(bytes).digest('hex'), expected, local);
+    if (process.argv[2]) assert.ok(bytes.equals(execFileSync('git', ['show', `${extension.memoroCommit}:${upstream}`], { cwd: process.argv[2] })));
+  }
+  console.log(`Enrollment extension verified; Memoro ${extension.memoroCommit}`);
+}

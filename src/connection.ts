@@ -1,3 +1,4 @@
+import { obsidianEnrollmentCommandSchema, obsidianEnrollmentSchema, obsidianEnrollmentReceiptSchema, type ObsidianEnrollmentCommand } from './obsidian-enrollment';
 import { z } from 'zod';
 import { obsidianNoteViewSchema, obsidianLinkedDocumentsSchema, obsidianStatusResponseSchema, obsidianOriginResponseSchema, obsidianCommandSchema, obsidianCommandStatusSchema, obsidianReceiptSchema, obsidianErrorSchema, type ObsidianCommand, obsidianInfoResponseSchema, obsidianPairResponseSchema, obsidianRevokeResponseSchema } from './protocol-v1';
 
@@ -12,6 +13,7 @@ export interface ConnectionState {
   readonly workspaceEpoch?: string;
   readonly connectionId?: string;
   readonly capabilities?: readonly string[];
+  readonly grantedScopes?: readonly string[];
 }
 export function validateEndpoint(input: string): string {
   const value = input.trim().replace(/\/$/, '');
@@ -38,7 +40,7 @@ export class ConnectionController {
     this.listeners.add(listener); listener(this.value);
     return () => { this.listeners.delete(listener); };
   }
-  async connect(endpointInput: string, codeInput: string): Promise<boolean> {
+  async connect(endpointInput: string, codeInput: string, allowObserve = false): Promise<boolean> {
     if (this.disposed || this.value.phase === 'connecting') return false;
     const generation = ++this.generation;
     this.token = undefined;
@@ -51,13 +53,13 @@ export class ConnectionController {
       if (!this.owns(generation)) return false;
       const paired = obsidianPairResponseSchema.parse(await this.request('/v1/pair', 'POST', {
         protocolVersion: 1, code, installationId: this.identity.installationId,
-        vaultId: this.identity.vaultId, requestedScopes: ['capture', 'status'],
+        vaultId: this.identity.vaultId, requestedScopes: allowObserve ? ['capture', 'status', 'observe'] : ['capture', 'status'],
       }, undefined));
       if (!this.owns(generation)) return false;
       if (paired.workspaceEpoch !== info.workspaceEpoch) throw new Error('Workspace changed during pairing. Reconnect explicitly.');
       this.token = paired.token;
       this.publish({ phase: 'connected', message: 'Connected', endpoint, workspaceLabel: info.workspaceLabel,
-        workspaceEpoch: paired.workspaceEpoch, connectionId: paired.connectionId, capabilities: info.capabilities });
+        workspaceEpoch: paired.workspaceEpoch, connectionId: paired.connectionId, capabilities: info.capabilities, grantedScopes: paired.grantedScopes });
       return true;
     } catch (error) {
       if (this.owns(generation)) this.publish({ phase: 'error', endpoint: this.value.endpoint,
@@ -77,6 +79,22 @@ export class ConnectionController {
       if (this.owns(generation)) this.publish({ ...this.value,
         message: 'Disconnected locally. Revocation was not confirmed; disable integration in Memoro if needed.' });
     }
+  }
+  async enrollment(noteId: string) {
+    const owner = this.connectedOwner();
+    const result = obsidianEnrollmentSchema.nullable().parse(await this.request(
+      `/v1/enrollments/${z.uuid().parse(noteId)}?workspaceEpoch=${owner.workspaceEpoch}`, 'GET', undefined, this.token));
+    if (!this.owns(owner.generation) || (result && (result.noteId !== noteId || result.vaultId !== this.identity.vaultId || result.workspaceEpoch !== owner.workspaceEpoch))) throw new Error('Enrollment ownership changed.');
+    return result;
+  }
+  async changeEnrollment(input: ObsidianEnrollmentCommand) {
+    const command = obsidianEnrollmentCommandSchema.parse(input);
+    const owner = this.connectedOwner();
+    if (command.connectionId !== owner.connectionId || command.workspaceEpoch !== owner.workspaceEpoch) throw new ProtocolFailure('WORKSPACE_CHANGED', false);
+    const result = obsidianEnrollmentReceiptSchema.parse(await this.request('/v1/enrollments/commands', 'POST', command, this.token));
+    if (!this.owns(owner.generation) || result.commandId !== command.commandId || result.workspaceEpoch !== owner.workspaceEpoch ||
+      result.enrollment.vaultId !== this.identity.vaultId || result.enrollment.workspaceEpoch !== owner.workspaceEpoch) throw new Error('Enrollment receipt ownership changed.');
+    return result.enrollment;
   }
   async noteView(noteId: string, afterId?: string) {
     const owner = this.connectedOwner(); const id = z.uuid().parse(noteId);

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { readPrivateJson, writePrivateJson } from './device-state';
-const record = z.strictObject({ path: z.string().min(1).max(2048), noteId: z.uuid() });
+const record = z.strictObject({ path: z.string().min(1).max(2048), noteId: z.uuid(), identityMode: z.enum(['device_registry', 'frontmatter']).default('device_registry') });
 const schema = z.strictObject({ version: z.literal(1), notes: z.array(record).max(10000) });
 
 /** Path is only a navigation hint. A prior-session path requires explicit owner confirmation. */
@@ -31,8 +31,14 @@ export class NoteRegistry {
     const existing = this.lookup(path);
     if (existing && reuse) { this.confirmed.add(existing.noteId); return existing.noteId; }
     const noteId = randomUUID();
-    this.save([...this.records.filter(item => item.path !== path), { path, noteId }]);
+    this.save([...this.records.filter(item => item.path !== path), { path, noteId, identityMode: 'device_registry' }]);
     this.confirmed.add(noteId); return noteId;
+  }
+  bindProperty(noteId: string, path: string): void {
+    const existing = this.records.find(item => item.noteId === noteId);
+    if (!existing || this.records.some(item => item.path === path && item.noteId !== noteId)) throw new Error('Resolve conflicting note identity before relinking.');
+    this.save(this.records.map(item => item.noteId === noteId ? { ...item, path, identityMode: 'frontmatter' } : item));
+    this.confirmed.add(noteId);
   }
   rename(oldPath: string, newPath: string): void {
     const moved = this.records.map(item => item.path === oldPath || item.path.startsWith(oldPath + '/')
@@ -44,7 +50,7 @@ export class NoteRegistry {
   forgetLiveIdentity(path: string): void {
     const existing = this.lookup(path); if (existing) this.confirmed.delete(existing.noteId);
   }
-  close(): void { this.closed = true; }
+  close(): void { this.closed = true; this.confirmed.clear(); }
   private save(notes: z.infer<typeof record>[]): void {
     if (this.closed) throw new Error('Note registry is unavailable; reload the plugin');
     const next = schema.parse({ version: 1, notes });

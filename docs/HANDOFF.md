@@ -1,5 +1,24 @@
 # Implementation handoff
 
+## Current T142 implementation (2026-09-20)
+
+Opt-in Follow/Stop following sends saved whole Markdown (including properties, without
+embed expansion). Main and plugin separately approve observe scope; each note then
+requires exact saved preview approval. Registry mode requires session identity confirmation.
+An optional public processFrontMatter action adds the stable ID; bounded complete metadata
+inventory pauses duplicates and unverified property identities. Lost permission replies
+retain durable commands. Background work only coalesces unsent observations; sent/capture
+bodies stay immutable. Base conflicts remain queued for explicit resolution.
+
+Main implementation is pinned in PROTOCOL_PIN.enrollmentExtension; T140 wire bytes/pin
+remain unchanged. Fast plugin check passed 27 tests/5 files; subsequent producer fixes
+passed typecheck/lint, affected follow/outbox tests and build. Main HTTP/storage fixtures
+cover scoped access, grant/revoke/replay, version fences, backup and unchanged learning rows.
+No native app/E2E/stress tests were run: T147 still needs an explicit owner signal.
+Modal/public property API behavior requires that native acceptance; do not describe the
+M23 milestone as fully validated. T143 learner change proposals follow next.
+
+
 Updated: 2026-09-14. T136 Linux plugin shell is complete; T137 durable outbox is complete; T138 selection-to-learning is next.
 
 ## Current T136 evidence
