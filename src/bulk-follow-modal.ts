@@ -83,7 +83,7 @@ export class BulkFollowModal extends Modal {
             workspaceEpoch: owner.workspaceEpoch!, noteId, identityMode: 'device_registry' as const };
           this.follows.prepare(command, item.path);
           const enrollment = await this.connection.changeEnrollment(command);
-          if (this.retired) return;
+          if (this.retired || generation !== this.generation) return;
           this.follows.confirm(command.commandId, enrollment); this.confirmFile(noteId, item.file); this.observer.changed(noteId); completed++;
           // Never reapprove already completed rows from this stale preview.
           item.noteId = noteId;

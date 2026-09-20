@@ -1,5 +1,18 @@
 # Implementation handoff
 
+## T149–T152 private release preparation (2026-09-20)
+
+Candidate version 0.2.0 is distinct from the immutable T140 0.1.0 archive. Packaging uses
+an explicit file allowlist, fixed ZIP metadata, exact Git pair and SHA256SUMS. A clean tree
+and matching manifest/package/versions are required. CI produces a private artifact after
+fast checks; no apps, tags, GitHub releases or directory submissions are triggered.
+INSTALL_PRIVATE documents exact snapshot scope, optional property writes, loopback network,
+queue retention, disconnect/removal and support without collecting personal note content.
+The bundled Zod MIT notice is retained; the project remains private/UNLICENSED until the
+owner selects a distribution license. Main M23_M24_ACCEPTANCE.md is the T147/T148/T151
+execution and learner checklist. Those evidence gates are pending, not automatically closed
+by a successful package build. Local reproducibility results are recorded in Main closeout.
+
 ## T146 bounded approval and triage (2026-09-20)
 
 A fixed note/folder/tag selection previews at most ten saved files/4 MiB, with path-prefix

@@ -6,11 +6,19 @@ a link back to the original note.
 
 ## Status
 
-The Linux plugin shell and durable delivery queue are available for disposable-vault
-testing. Selection capture and optional hidden-answer preview are implemented with the paired
-Memoro working tree. This is still a private development build. There is no published release or community listing.
-Run `npm ci` and `npm run check` to validate and build the private development shell;
-see [handoff](docs/HANDOFF.md) for current evidence and remaining acceptance.
+The 0.2.0 private candidate implements selection capture, source-only capture, explicit
+whole-note following, bounded folder/tag approval, durable queue recovery and stable-identity
+relinking. Memoro owns learner-reviewed source updates and all learning history. Linux desktop
+only; there is no published release or community listing. M23 native/scale and learner
+acceptance are still pending; fast checks are not a substitute for those gates.
+
+See [private installation/privacy/recovery](docs/INSTALL_PRIVATE.md),
+[implementation evidence](docs/HANDOFF.md) and the immutable peer pair in
+[RELEASE_PAIR.json](docs/RELEASE_PAIR.json). Run `npm ci` then `npm run check` for fast
+validation. From a clean committed checkout, `npm run package:candidate` builds a fixed-time
+ZIP, matching loose assets, candidate metadata and SHA256SUMS under `dist/` (Node >=24 and
+Python 3 required for packaging). Repeating with the same commit/toolchain produces the same
+archive. CI builds private candidates only; it never launches apps or publishes a release.
 
 - Repository: https://github.com/apostoll13th/memoro-obsidian
 - Default branch: main. Working branch: feature/obsync.
@@ -29,19 +37,20 @@ The Memoro repository owns milestone/task numbers and the versioned API specific
 T133 freezes the contract before runtime work. Runtime releases must pin a protocol
 version and immutable contract-fixture revision instead of consuming moving branches.
 
-## Planned implementation
+## Implementation boundaries
 
-T136 owns TypeScript/Obsidian API build setup, connection settings, commands and tested
-manifest compatibility. T137 owns the durable operation queue. T138–T140 own selection
-capture, status, navigation and real two-app acceptance. M23 adds opt-in note updates;
-M24 owns compatibility, release assets and distribution. See [handoff](docs/HANDOFF.md).
+The plugin owns explicit capture/follow approval and its device-local delivery queue.
+Memoro owns sources, version comparisons, learner-controlled changes, scheduling and history.
+T142–T146 are implemented with fast regression evidence. T147–T151 still require authorized
+native/scale, compatibility, learner and clean-vault validation before release acceptance.
+T152 publication additionally needs a license/visibility decision and owner account linkage.
 
 ## Installation model
 
 Manual beta installation will copy main.js, manifest.json and optional styles.css into
 `<vault>/.obsidian/plugins/memoro-sync/` (or the configured alternative config folder),
 then reload and enable the plugin. A local development build produces main.js;
-verified downloadable release artifacts are not available yet.
+private candidate files are generated under dist; public release assets are not available.
 Directory installation becomes possible only after release/submission/review.
 
 No real vault content, credentials, pairing tokens, private paths or user screenshots

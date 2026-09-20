@@ -1,6 +1,6 @@
 {
   "name": "memoro-obsidian",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Linux Obsidian client for the scoped Memoro API",
   "license": "UNLICENSED",
@@ -10,7 +10,8 @@
     "lint": "eslint src tests scripts",
     "test": "vitest run",
     "build": "node scripts/build.mjs",
-    "check": "node scripts/check-protocol-pin.mjs && npm run typecheck && npm run lint && npm test && npm run build"
+    "check": "node scripts/check-protocol-pin.mjs && npm run typecheck && npm run lint && npm test && npm run build",
+    "package:candidate": "node scripts/package-candidate.mjs"
   },
   "devDependencies": {
     "@types/node": "24.0.0",
