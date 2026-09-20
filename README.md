@@ -83,3 +83,14 @@ selection as source only** keeps provenance without creating learning material o
 scheduling state. Open actions remain separate from delivery retries. A matching
 receipt is shown as **Saved in Memoro**; unknown outcomes are shown only when no
 confirmation has been recovered. The local queue's last delivery is not learning truth.
+
+
+## Verified T140 candidate
+
+The private Linux manual candidate pins plugin `a88650d` to Memoro `ae5947f`.
+Both implementation CI runs passed; full Memoro Electron acceptance is 57/57 and
+the extracted plugin ZIP passed offline/restart/lost-response recovery and review.
+[Candidate manifest and hashes](https://github.com/apostoll13th/memoro/blob/feature/obsync/docs/04-planning/T140_CANDIDATE.json)
+and [installation/evidence](https://github.com/apostoll13th/memoro/blob/feature/obsync/docs/04-planning/T140_CLOSEOUT.md)
+distinguish this private local artifact from a public release or directory listing.
+Whole-note following remains T142 and later implementation work.

@@ -141,3 +141,18 @@ Native validation uses an isolated C-locale profile and records loaded API versi
 1.13.4, Electron 43.1.1 and Chromium 150.0.7871.114. The installed owner vault remains
 untouched. Candidate packaging and final acceptance evidence live in Memoro's
 docs/04-planning/T140_CLOSEOUT.md once the final aggregate gate passes.
+
+
+## T140 complete / T141 specified (2026-09-20)
+
+Implementation pair: Memoro ae5947f33ba91c5830dbf096f680ee346d23d5cd and plugin
+a88650de63c954373223e8c5b2d07f6077fd8979. Both publication CI runs passed. The
+manual-install ZIP and matched sources are in the owner's t140-20260920 artifacts;
+Memoro docs/04-planning/T140_CANDIDATE.json records hashes and validation.
+An extracted ZIP passed the native two-app probe. Later handoff-only commits do not
+change this immutable candidate.
+
+Memoro T141 now specifies the whole-note enrollment/identity lifecycle in
+docs/features/OBSIDIAN_LINKED_NOTES.md and ADR-0022. Next: T142, with new per-note
+permission storage, explicit scope checks, frozen enrollment routes and resource budgets
+before following is advertised. No watcher or automatic full-note transfer exists yet.
