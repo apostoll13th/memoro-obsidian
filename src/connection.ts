@@ -69,13 +69,17 @@ export class ConnectionController {
       return false;
     }
   }
-  async disconnect(): Promise<void> {
+  async disconnect(expectedState = this.value): Promise<void> {
     if (this.disposed) return;
+    if (this.value !== expectedState) throw new Error('Connection changed. Reopen the disconnect confirmation.');
     const generation = ++this.generation;
     const token = this.token; this.token = undefined;
     this.cancelPending();
     this.publish({ phase: 'disconnected', message: 'Disconnected', endpoint: this.value.endpoint });
-    if (!token) return;
+    if (!token) {
+      this.publish({ ...this.value, message: 'Disconnected locally. No session token is available to confirm revocation; disable integration in Memoro if needed.' });
+      return;
+    }
     try { obsidianRevokeResponseSchema.parse(await this.request('/v1/revoke', 'POST', {}, token)); }
     catch {
       if (this.owns(generation)) this.publish({ ...this.value,
@@ -267,4 +271,10 @@ export class RequestDeferred extends ProtocolFailure {
     super('BUSY', true);
     this.message = 'Waiting for the Memoro request budget; delivery will resume automatically.';
   }
+}
+
+
+export function preferredObserveGrant(state: ConnectionState, savedOwner: { readonly grantedScopes?: readonly string[] | undefined } | null): boolean {
+  const grants = state.grantedScopes ?? savedOwner?.grantedScopes;
+  return grants?.includes('observe') ?? false;
 }

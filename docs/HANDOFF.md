@@ -304,3 +304,17 @@ Outbox waits for reconnection without discarding or replacing the saved command.
 lost-response regression now reconnects explicitly and recovers the receipt with one POST
 total. Temporary HTTP INTERNAL retry and BUSY admission remain distinct. Fast plugin check
 passes 45/6 plus build; native disconnect/reconnect status-bar acceptance is pending.
+
+## T183 implemented (2026-09-25)
+
+Pairing prefills the actual granted observe scope from the current session or persisted
+owner. Capabilities never imply permission; unknown grants remain off. Existing queued-work
+scope-change guard is preserved. Both disconnect command and settings action require an
+explicit modal confirmation describing retained queue data, uncertain sent work, paused
+following and possible relinking. Approval is tied to the displayed connection state and
+cannot revoke a subsequently paired session. Missing tokens report local-only disconnect
+rather than pretending revocation succeeded.
+
+Fast check: 50 tests/7 files, typecheck/lint/build pass. Controller/modal tests cover grant
+prefill and re-pair requests, cancel, double approval, retired modal and stale connection.
+Native pairing/confirmation UI acceptance remains pending.

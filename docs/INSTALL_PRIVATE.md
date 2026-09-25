@@ -59,3 +59,12 @@ Do not downgrade Memoro's schema in place. Retain a verified compatible pre-upgr
 For reports include app/plugin versions, candidate SHA, OS, exact action and redacted error.
 Do not attach a vault, token, queue export or personal source text by default. There is no
 public support channel or public license selected yet; use the existing private project.
+
+### Pairing and disconnect after stabilization
+
+Allow following is prefilled only from previously granted scopes, never from server
+capabilities. Review the toggle before pairing; changing grants while unresolved queue
+work exists is refused. Disconnect requires confirmation and retains local queued text.
+Already sent operations can still have completed: check the existing command after
+reconnecting before creating another. If no session token is available or revocation
+fails, disconnect is local only; disable integration in Memoro to end remote access.

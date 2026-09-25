@@ -1,3 +1,4 @@
+import { DisconnectModal } from './disconnect-modal';
 import { BulkFollowModal } from './bulk-follow-modal';
 import { uniqueNoteIdentities } from './identity-inventory';
 import { FollowStore, type FollowRecord } from './follow-store';
@@ -6,7 +7,7 @@ import { FollowModal } from './follow-modal';
 import { FileSystemAdapter, MarkdownView, Modal, Notice, Plugin, PluginSettingTab, Setting, requestUrl, type App, type Editor, type TFile, type MarkdownFileInfo } from 'obsidian';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
-import { ProtocolFailure, ConnectionController, validateEndpoint, type HttpTransport } from './connection';
+import { ProtocolFailure, ConnectionController, validateEndpoint, preferredObserveGrant, type HttpTransport } from './connection';
 import { DeviceState } from './device-state';
 import { OutboxStore } from './outbox';
 import { OutboxWorker } from './outbox-worker';
@@ -133,7 +134,7 @@ export default class MemoroPlugin extends Plugin {
     }));
     this.addSettingTab(new MemoroSettings(this.app, this));
     this.addCommand({ id: 'connect', name: 'Connect to Memoro', callback: () => this.showModal(new ConnectionModal(this.app, this)) });
-    this.addCommand({ id: 'disconnect', name: 'Disconnect and revoke Memoro access', callback: () => { void this.connection?.disconnect(); } });
+    this.addCommand({ id: 'disconnect', name: 'Disconnect and revoke Memoro access', callback: () => { if (this.connection) new DisconnectModal(this.app, this.connection).open(); } });
   }
   private async refreshProperties(generation: number): Promise<void> {
     try {
@@ -184,8 +185,9 @@ function renderConnection(container: HTMLElement, plugin: MemoroPlugin): () => v
   if (!connection || !device) { container.createEl('p', { text: 'Memoro is unavailable on this device.' }); return () => undefined; }
   container.createEl('p', { text: 'Linux only. Enable Obsidian integration in Memoro and create a one-use pairing code.' });
   container.createEl('p', { text: 'Reconnect after restarting either app. Tokens remain in session memory; no credentials are saved in your vault.' });
-  let endpoint = device.endpoint; let code = ''; let allowObserve = false;
-  new Setting(container).setName('Allow following individually approved notes').setDesc('Also enable whole-note permission in Memoro. Changing grants replaces the connection; resolve all queued work first.').addToggle(toggle => toggle.onChange(value => { allowObserve = value; }));
+  let endpoint = device.endpoint; let code = '';
+  let allowObserve = preferredObserveGrant(connection.state, plugin.outbox?.store.savedOwner() ?? null);
+  new Setting(container).setName('Allow following individually approved notes').setDesc('Also enable whole-note permission in Memoro. Changing grants replaces the connection; resolve all queued work first.').addToggle(toggle => toggle.setValue(allowObserve).onChange(value => { allowObserve = value; }));
   new Setting(container).setName('Local Memoro endpoint').setDesc('Copy the address displayed in Memoro.').addText(input => {
     input.setPlaceholder('http://127.0.0.1:port').setValue(endpoint).onChange(value => { endpoint = value; });
     input.inputEl.setAttribute('aria-label', 'Local Memoro endpoint');
@@ -205,7 +207,7 @@ function renderConnection(container: HTMLElement, plugin: MemoroPlugin): () => v
           device.saveEndpoint(validated); await connection.connect(validated, code, allowObserve); }
         catch (error) { new Notice(error instanceof Error ? error.message : 'Check the local endpoint and device state permissions.'); }
       });
-    }).addButton(button => button.setButtonText('Disconnect and revoke').onClick(() => { void connection.disconnect(); }));
+    }).addButton(button => button.setButtonText('Disconnect and revoke').onClick(() => { new DisconnectModal(plugin.app, connection).open(); }));
   return connection.subscribe(state => {
     status.setText(state.workspaceLabel ? `${state.message} — ${state.workspaceLabel}` : state.message);
     if (connectButton) connectButton.disabled = state.phase === 'connecting';

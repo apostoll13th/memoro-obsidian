@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ConnectionController, RequestDeferred, validateEndpoint, type HttpTransport } from '../src/connection';
+import { ConnectionController, RequestDeferred, validateEndpoint, preferredObserveGrant, type HttpTransport } from '../src/connection';
 import fixture from './fixtures/obsidian-v1.json';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -175,5 +175,43 @@ it('ignores a late unauthorized response from a replaced connection', async () =
     pending.resolve({ status: 401, body: {} });
     await rejected;
     expect(controller.state.phase).toBe('connected');
+  } finally { controller.dispose(); }
+});
+
+
+it('prefills actual observation grants without inferring permission from capabilities', () => {
+  const disconnected = { phase: 'disconnected' as const, message: '', endpoint: '' };
+  expect(preferredObserveGrant(disconnected, { grantedScopes: ['capture', 'status', 'observe'] })).toBe(true);
+  expect(preferredObserveGrant({ ...disconnected, phase: 'connected', grantedScopes: ['capture', 'status'] },
+    { grantedScopes: ['observe'] })).toBe(false);
+  expect(preferredObserveGrant({ ...disconnected, capabilities: ['observe_note'] }, {})).toBe(false);
+  expect(preferredObserveGrant(disconnected, null)).toBe(false);
+});
+
+it('refuses a stale disconnect approval after re-pairing without revoking the new session', async () => {
+  const request = vi.fn<HttpTransport['request']>()
+    .mockResolvedValueOnce(info).mockResolvedValueOnce(paired)
+    .mockResolvedValueOnce(info).mockResolvedValueOnce(paired);
+  const controller = new ConnectionController({ request }, identity);
+  try {
+    await controller.connect('http://127.0.0.1:4567', code);
+    const old = controller.state;
+    await controller.connect('http://127.0.0.1:4567', code);
+    await expect(controller.disconnect(old)).rejects.toThrow('Connection changed');
+    expect(controller.state.phase).toBe('connected');
+    expect(request).toHaveBeenCalledTimes(4);
+  } finally { controller.dispose(); }
+});
+
+
+it('preserves the granted observe scope when re-pairing with the prefilled choice', async () => {
+  const request = vi.fn<HttpTransport['request']>(async url => url.endsWith('/v1/info') ? info
+    : { ...paired, body: { ...paired.body, grantedScopes: ['capture', 'status', 'observe'] } });
+  const controller = new ConnectionController({ request }, identity);
+  try {
+    await controller.connect('http://127.0.0.1:4567', code, true);
+    const selected = preferredObserveGrant(controller.state, null);
+    await controller.connect('http://127.0.0.1:4567', code, selected);
+    expect(request.mock.calls[3]?.[2]).toMatchObject({ requestedScopes: ['capture', 'status', 'observe'] });
   } finally { controller.dispose(); }
 });
