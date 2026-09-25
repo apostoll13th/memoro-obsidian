@@ -187,3 +187,41 @@ it('reports actionable overflow when observations cannot replace any unsent entr
   expect(() => f.store.enqueueObservation(f.observation)).toThrow('Delivery queue is full');
   expect(f.store.list()).toHaveLength(100);
 });
+
+it('retains dirty observations through BUSY and resumes them without another vault edit', async () => {
+  vi.useFakeTimers();
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => Date.now());
+  const f = fixture();
+  let origins = 0;
+  let deliveries = 0;
+  const connection = new ConnectionController({ request: async (url, _method, body) => {
+    if (url.endsWith('/v1/info')) return { status: 200, body: { protocolVersion: 1, workspaceEpoch: f.workspaceEpoch,
+      workspaceLabel: 'Test', capabilities: ['observe_note', 'status'] } };
+    if (url.endsWith('/v1/pair')) return { status: 200, body: { protocolVersion: 1, workspaceEpoch: f.workspaceEpoch,
+      connectionId: f.connectionId, token: 'a'.repeat(43), grantedScopes: ['capture', 'status', 'observe'] } };
+    if (url.includes('/v1/origins/')) {
+      origins++;
+      return origins === 1 ? { status: 503, body: { code: 'BUSY', message: 'Request limit', retryable: true } }
+        : { status: 200, body: null };
+    }
+    deliveries++;
+    const command = body as ObsidianCommand;
+    return { status: 200, body: { commandId: command.commandId, workspaceEpoch: f.workspaceEpoch,
+      sourceId: randomUUID(), sourceVersionId: randomUUID(), documentId: null } };
+  } }, { installationId: randomUUID(), vaultId: f.vaultId });
+  const worker = new OutboxWorker(f.store, connection);
+  const observer = new NoteObserver(f.follows, connection, worker, {
+    permitted: () => true, read: async () => ({ text: '# Saved', path: 'Note.md', title: 'Note' }),
+  });
+  try {
+    await connection.connect('http://127.0.0.1:5555', 'a'.repeat(32), true);
+    await vi.advanceTimersByTimeAsync(750);
+    expect(origins).toBe(1);
+    expect(deliveries).toBe(0);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(origins).toBe(2);
+    expect(deliveries).toBe(1);
+    expect(f.store.list()).toHaveLength(0);
+    expect(f.follows.list()[0]?.enrollment.lifecycle).toBe('active');
+  } finally { observer.dispose(); worker.dispose(); connection.dispose(); clock.mockRestore(); vi.useRealTimers(); }
+});

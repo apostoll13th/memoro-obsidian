@@ -1,5 +1,5 @@
 import type { ConnectionController} from './connection';
-import { ProtocolFailure } from './connection';
+import { ProtocolFailure, RequestDeferred } from './connection';
 import type { OutboxOwner } from './outbox';
 import type { ObsidianCommand } from './protocol-v1';
 import type { OutboxStore} from './outbox';
@@ -93,6 +93,11 @@ export class OutboxWorker {
       if (!this.disposed) this.store.acknowledge(id, receipt);
     } catch (error) {
       if (this.disposed) return;
+      if (error instanceof RequestDeferred) {
+        this.messages.set(id, error.message);
+        this.timer = setTimeout(() => { this.timer = undefined; this.wake(); }, error.retryAfterMs);
+        return;
+      }
       const attempt = this.attempts.get(id) ?? 0;
       const delay = this.delays[attempt];
       this.messages.set(id, error instanceof ProtocolFailure ? error.message : 'Outcome uncertain. Check status or retry the same operation.');

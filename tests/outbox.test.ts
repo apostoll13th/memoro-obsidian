@@ -192,3 +192,23 @@ it('explicit disconnect clears offline destination approval while unload preserv
   try { expect(store.savedOwner()).not.toBeNull(); await connection.disconnect(); expect(store.savedOwner()).toBeNull(); }
   finally { worker.dispose(); connection.dispose(); cleanup(); }
 });
+
+
+it('automatically resumes repeated server overload without exhausting delivery retries', async () => {
+  vi.useFakeTimers();
+  const f = storeFixture();
+  let posts = 0;
+  const connection = await connect(async (_url, method) => {
+    if (method === 'GET') return { status: 200, body: { kind: 'unknown', commandId: command.commandId, workspaceEpoch: command.workspaceEpoch } };
+    posts++;
+    return posts <= 4 ? { status: 429, body: {} } : { status: 200, body: receipt };
+  });
+  const worker = new OutboxWorker(f.store, connection, []);
+  try {
+    worker.enqueue(command);
+    await vi.advanceTimersByTimeAsync(0);
+    for (let retry = 0; retry < 4; retry++) await vi.advanceTimersByTimeAsync(60_000);
+    expect(posts).toBe(5);
+    expect(f.store.list()[0]?.receipt).toEqual(receipt);
+  } finally { worker.dispose(); connection.dispose(); f.cleanup(); vi.useRealTimers(); }
+});

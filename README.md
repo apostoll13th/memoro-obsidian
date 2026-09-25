@@ -61,7 +61,10 @@ belong in this repository. First fixtures must use a disposable synthetic vault.
 Open the command palette and select **Memoro: Open delivery queue**. Approved text
 is stored outside the vault in the plugin's Linux device state directory (0700,
 files 0600). No access tokens are persisted. A full queue rejects new operations
-before claiming they are queued; clear confirmed entries or export/discard explicitly.
+before claiming they are queued; clear confirmed captures or export/discard explicitly.
+Confirmed whole-note observations retire automatically after durable delivery evidence is
+saved. Unchanged confirmed notes do not resubmit after restart. Request-budget waits resume
+automatically; they do not cancel sent commands or revoke follow permission.
 
 After restarting either app, pair again. Matching connection/workspace identities
 can recover pending receipts and replay the original command. An operation from a

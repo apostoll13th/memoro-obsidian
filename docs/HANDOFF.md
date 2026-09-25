@@ -274,3 +274,19 @@ Fast checks cover 102 edits without queue growth, persisted evidence, mismatched
 identity boundaries, full-queue refusal and a restarted observer making zero requests for
 unchanged confirmed content. API pacing/retry for changed 100-note restart remains to be
 implemented before T181 is complete. Native/scale acceptance remains T147 by owner signal.
+
+
+## T181 pacing implemented (2026-09-25)
+
+All connection requests share a monotonic rolling 100-per-minute admission budget, leaving
+headroom below Memoro's global 120/minute limit. BUSY/429 applies a shared one-minute
+cooldown. Outbox preserves the same sent command and resumes automatically without
+exhausting normal transport retry attempts; the observer retains dirty notes and schedules
+their continuation instead of treating overload as identity/consent failure. Retired
+responses cannot install a cooldown for a replacement connection.
+
+Fast tests cover 100 changed notes / 200 origin+delivery requests plus pairing, repeated
+overload beyond the ordinary retry budget, and dirty-note continuation without another
+vault edit. T181 implementation is complete; T147 native/scale acceptance remains pending.
+Multiple vaults/processes share the server's global budget, so server BUSY can still occur;
+each instance backs off rather than claiming a reserved server quota.

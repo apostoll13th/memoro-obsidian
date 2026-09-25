@@ -29,6 +29,8 @@ export class ConnectionController {
   private token: string | undefined;
   private generation = 0;
   private disposed = false;
+  private admittedRequests: number[] = [];
+  private deferredUntil = 0;
   private readonly listeners = new Set<(state: ConnectionState) => void>();
   private readonly cancellations = new Set<() => void>();
 
@@ -185,8 +187,16 @@ export class ConnectionController {
   }
   private cancelPending(): void { for (const cancel of [...this.cancellations]) cancel(); }
   private request(path: string, method: 'GET' | 'POST', body: unknown, token: string | undefined): Promise<unknown> {
+    const now = performance.now();
+    if (now < this.deferredUntil) return Promise.reject(new RequestDeferred(this.deferredUntil - now));
+    this.admittedRequests = this.admittedRequests.filter(at => at > now - 60_000);
+    if (this.admittedRequests.length >= 100) {
+      return Promise.reject(new RequestDeferred(Math.max(1, this.admittedRequests[0]! + 60_000 - now)));
+    }
+    this.admittedRequests.push(now);
     return new Promise((resolve, reject) => {
-      const finish = () => { clearTimeout(timer); this.cancellations.delete(cancel); };
+      let settled = false;
+      const finish = () => { settled = true; clearTimeout(timer); this.cancellations.delete(cancel); };
       const cancel = () => { finish(); reject(new Error('Request ownership ended.')); };
       const timer = setTimeout(() => { finish(); reject(new TransportFailure('Memoro response timed out. Refresh or reconnect; the previous operation may have succeeded.')); }, this.watchdogMs);
       this.cancellations.add(cancel);
@@ -194,16 +204,21 @@ export class ConnectionController {
       try { pending = this.transport.request(this.value.endpoint + path, method, body, token); }
       catch { finish(); reject(new TransportFailure('Memoro request could not start.')); return; }
       pending.then(response => {
+        if (settled) return;
         finish();
         if (response.status !== 200) {
           const failure = obsidianErrorSchema.safeParse(response.body);
+          if (response.status === 429 || (failure.success && failure.data.code === 'BUSY')) {
+            this.deferredUntil = performance.now() + 60_000;
+            reject(new RequestDeferred(60_000)); return;
+          }
           reject(failure.success ? new ProtocolFailure(failure.data.code,
             failure.data.retryable && ['BUSY', 'INTERNAL'].includes(failure.data.code))
             : new ProtocolFailure('INVALID_RESPONSE', false));
           return;
         }
         resolve(response.body);
-      }, error => { finish(); reject(error instanceof ProtocolFailure ? error : new TransportFailure('Memoro is unavailable. Check the local endpoint and reconnect.')); });
+      }, error => { if (settled) return; finish(); reject(error instanceof ProtocolFailure ? error : new TransportFailure('Memoro is unavailable. Check the local endpoint and reconnect.')); });
     });
   }
 }
@@ -213,3 +228,12 @@ export class ProtocolFailure extends Error {
 }
 
 export class TransportFailure extends Error {}
+
+
+/** Admission has not sent bytes, or Memoro explicitly reported temporary overload. */
+export class RequestDeferred extends ProtocolFailure {
+  constructor(readonly retryAfterMs: number) {
+    super('BUSY', true);
+    this.message = 'Waiting for the Memoro request budget; delivery will resume automatically.';
+  }
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ConnectionController, validateEndpoint, type HttpTransport } from '../src/connection';
+import { ConnectionController, RequestDeferred, validateEndpoint, type HttpTransport } from '../src/connection';
 import fixture from './fixtures/obsidian-v1.json';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -98,4 +98,47 @@ it('rejects a note view for another note even when the response shape is valid',
   await controller.connect('http://127.0.0.1:4567', code);
   await expect(controller.noteView(crypto.randomUUID())).rejects.toThrow('ownership');
   controller.dispose();
+});
+
+
+it('paces the 200 origin/delivery requests for 100 changed notes below the server budget', async () => {
+  vi.useFakeTimers();
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => Date.now());
+  const timestamps: number[] = [];
+  const connection = new ConnectionController({ request: async (url, _method, body) => {
+    timestamps.push(Date.now());
+    if (url.endsWith('/v1/info')) return { ...info, body: { ...info.body, capabilities: ['observe_note', 'status'] } };
+    if (url.endsWith('/v1/pair')) return { ...paired, body: { ...paired.body, grantedScopes: ['capture', 'status', 'observe'] } };
+    if (url.includes('/v1/origins/')) return { status: 200, body: null };
+    const command = obsidianCommandSchema.parse(body);
+    return { status: 200, body: { commandId: command.commandId, workspaceEpoch: epoch,
+      sourceId: crypto.randomUUID(), sourceVersionId: crypto.randomUUID(), documentId: null } };
+  } }, identity);
+  const retry = async <T,>(operation: () => Promise<T>): Promise<T> => {
+    for (;;) {
+      try { return await operation(); }
+      catch (error) {
+        if (!(error instanceof RequestDeferred)) throw error;
+        await vi.advanceTimersByTimeAsync(error.retryAfterMs);
+      }
+    }
+  };
+  try {
+    await connection.connect('http://127.0.0.1:4567', code, true);
+    for (let index = 0; index < 100; index++) {
+      const noteId = crypto.randomUUID();
+      await retry(() => connection.originHead(noteId));
+      await retry(() => connection.deliver({
+        protocolVersion: 1, operation: 'observe_note', commandId: crypto.randomUUID(),
+        connectionId: paired.body.connectionId, workspaceEpoch: epoch, enrollmentId: crypto.randomUUID(),
+        baseVersionId: null, snapshot: `# Note ${index}`,
+        origin: { vaultId: identity.vaultId, noteId, identityMode: 'device_registry', title: 'Note', pathHint: `${index}.md` },
+      }));
+    }
+    expect(timestamps).toHaveLength(202);
+    for (const at of timestamps) {
+      expect(timestamps.filter(value => value > at - 60_000 && value <= at).length).toBeLessThanOrEqual(100);
+    }
+    expect(connection.state.phase).toBe('connected');
+  } finally { connection.dispose(); clock.mockRestore(); vi.useRealTimers(); }
 });

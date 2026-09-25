@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { ConnectionController } from './connection';
+import { RequestDeferred, type ConnectionController } from './connection';
 import type { FollowRecord, FollowStore } from './follow-store';
 import type { OutboxWorker } from './outbox-worker';
 import { obsidianCommandSchema } from './protocol-v1';
@@ -15,6 +15,7 @@ export class NoteObserver {
   private running = false;
   private generation = 0;
   private rerun = false;
+  private retryNotBefore = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private readonly dirty = new Set<string>();
   private readonly messages = new Map<string, string>();
@@ -41,7 +42,7 @@ export class NoteObserver {
   private schedule(): void {
     if (this.running) { this.rerun = true; return; }
     if (this.retired || this.timer || this.connection.state.phase !== 'connected') return;
-    this.timer = setTimeout(() => { this.timer = undefined; void this.flush(); }, this.debounceMs);
+    this.timer = setTimeout(() => { this.timer = undefined; void this.flush(); }, Math.max(this.debounceMs, this.retryNotBefore - performance.now()));
   }
   async flush(): Promise<void> {
     if (this.retired || this.running || this.connection.state.phase !== 'connected') return;
@@ -87,7 +88,13 @@ export class NoteObserver {
           this.outbox.store.enqueueObservation(command); this.dirty.delete(noteId); this.messages.set(noteId, 'Queued saved Markdown');
           this.outbox.wake();
         } catch (error) {
-          this.messages.set(noteId, error instanceof Error ? error.message : 'Note unavailable'); this.dirty.delete(noteId);
+          this.messages.set(noteId, error instanceof Error ? error.message : 'Note unavailable');
+          if (error instanceof RequestDeferred) {
+            this.retryNotBefore = performance.now() + error.retryAfterMs;
+            this.rerun = true;
+            break;
+          }
+          this.dirty.delete(noteId);
         }
       }
     } finally { this.running = false; if (this.dirty.size && (this.rerun || Date.now() - started >= 10000)) this.schedule(); }
