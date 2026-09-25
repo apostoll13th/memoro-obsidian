@@ -1,3 +1,4 @@
+import { VaultRecoveryModal } from './vault-recovery-modal';
 import { DisconnectModal } from './disconnect-modal';
 import { BulkFollowModal } from './bulk-follow-modal';
 import { uniqueNoteIdentities } from './identity-inventory';
@@ -134,8 +135,30 @@ export default class MemoroPlugin extends Plugin {
     }));
     this.addSettingTab(new MemoroSettings(this.app, this));
     this.addCommand({ id: 'connect', name: 'Connect to Memoro', callback: () => this.showModal(new ConnectionModal(this.app, this)) });
+    this.addCommand({ id: 'recover-moved-vault', name: 'Recover a moved vault',
+      callback: () => this.showModal(new VaultRecoveryModal(this.app, path => this.recoverVault(path))) });
     this.addCommand({ id: 'disconnect', name: 'Disconnect and revoke Memoro access', callback: () => { if (this.connection) new DisconnectModal(this.app, this.connection).open(); } });
   }
+  private async recoverVault(previousPath: string): Promise<void> {
+    const device = this.device;
+    if (!device) throw new Error('Reload the plugin before recovering vault identity.');
+    if (this.connection?.state.phase === 'connected' || this.connection?.state.phase === 'connecting') {
+      throw new Error('Disconnect before recovering a moved vault.');
+    }
+    this.unloaded = true;
+    this.inventoryGeneration++;
+    this.observer?.dispose(); this.observer = undefined;
+    this.outbox?.dispose(); this.outbox = undefined;
+    this.registry?.close(); this.registry = undefined;
+    this.follows?.close(); this.follows = undefined;
+    this.connection?.dispose(); this.connection = undefined;
+    this.confirmedFiles.clear(); this.propertyPaths.clear();
+    this.device = undefined;
+    const release = this.releaseOutbox; this.releaseOutbox = undefined;
+    await release?.();
+    await device.recoverMovedVault(previousPath);
+  }
+
   private async refreshProperties(generation: number): Promise<void> {
     try {
       const files = this.app.vault.getMarkdownFiles();

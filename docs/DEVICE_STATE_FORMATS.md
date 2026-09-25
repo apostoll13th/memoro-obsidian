@@ -6,7 +6,7 @@ protocol version or Obsidian plugin version. Each file has its own strict versio
 | File | Current format | Upgrade |
 | --- | --- | --- |
 | installation.json | 1 | Unchanged installation UUID |
-| vault-<path-hash>.json | 1 | Unchanged vault UUID and endpoint |
+| vault-<path-hash>.json | 1 active / 2 retired | Explicit move retires the former path |
 | outbox-<vault-id>.json | 3 | Reads legacy v1/v2, writes v3 |
 | notes-<vault-id>.json | 2 | Reads legacy v1, writes v2 |
 | follows-<vault-id>.json | 1 | Unchanged enrollment/pending consent format |
@@ -51,3 +51,23 @@ a v1/v2 backup. Evidence is capped at 10,000 identities; eviction can require a 
 safe observation, never suppress an unknown command. V2 is not an extensible unversioned
 envelope. API v1 fixtures and pinned protocol files remain
 unchanged by T185. Native upgrade/downgrade rehearsal is pending an owner signal.
+
+## Explicit vault move (T184)
+
+Recovery requires an explicit original-not-copy confirmation and the previous absolute
+path on this installation. That path must be absent. The destination must have no saved
+outbox, note registry or follow state; this operation never merges independent identities.
+After local controllers retire and release ownership, both vault leases are acquired and
+bindings revalidated. Queue/registry/follow files keep their UUID and bytes unchanged.
+
+Private before-move backups of both bindings precede writes. The old binding becomes a
+strict v2 moved tombstone with the approved target path hash, durably, before the target
+v1 binding adopts its UUID/endpoint. An interrupted move can resume only at that target.
+The former path fails closed even if a directory is recreated there; old v1-only builds
+also reject its version. No automatic identity inference, note edits or credential transfer
+occurs. Reload the plugin after an attempt, pair again and confirm note identities.
+
+Keep before-move copies for explicit recovery. Do not restore both paths as active or
+edit a tombstone version to bypass it. A rollback requires closing all instances and
+reconciling current deliveries before restoring one authoritative binding. Native move,
+copy and relink validation remains pending an owner signal.

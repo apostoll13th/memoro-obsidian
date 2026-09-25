@@ -14,7 +14,7 @@ once the planning changes are pushed. Do not duplicate acceptance criteria here.
 - First-wave T185 → T181: version device state before persisting delivery evidence;
   bound acknowledged observations and pace restart reconciliation against API limits.
 - T182: truthful connection state; T183: explicit pairing scopes and disconnect;
-  T184: moved-vault identity and orphan-enrollment recovery. All remain planned.
+  T184: moved-vault identity and orphan-enrollment recovery. Implementation and outstanding native gates are recorded below.
 - T147/T148/T151 final candidate acceptance follows M25–M28 fixes. Rebuild/pin changed
   candidates; old evidence remains scoped to its original commits. Native/heavy runs
   require an explicit milestone signal with bounded scenarios; this plan is not permission.
@@ -331,3 +331,17 @@ result. Saved Memoro material remains; successful unfollow frees the old enrollm
 
 Fast check: 52/7 plus typecheck/lint/build. Explicit moved/renamed-vault recovery remains
 open; T184 is not complete. No native vault or modal test was launched.
+
+## T184 moved-vault recovery implemented (2026-09-25)
+
+The explicit recovery command confirms original-not-copy ownership, refuses an existing
+old path or destination state, locks both identities, and transfers only path bindings.
+Old queue/registry/follow bytes remain unchanged, including unknown sent commands. Durable
+old-path retirement prevents accidental reuse by a copy; interrupted transfers resume only
+at the approved target. Private binding backups remain for deliberate recovery. Controllers
+retire before transfer; reload, pairing and note confirmation are required afterwards.
+
+Fast check: 55 tests/8 files plus typecheck/lint/build; identity tests cover unchanged queue
+bytes, copies, held leases, destination state, retired writers and interrupted recovery.
+T184 implementation is complete; native move/copy/relink and enrollment UI acceptance remain
+pending. No native apps were launched. See the canonical plan and ADR-0015 T184 amendment.
