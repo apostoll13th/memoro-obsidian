@@ -186,7 +186,15 @@ export class ConnectionController {
     this.value = value; for (const listener of this.listeners) listener(value);
   }
   private cancelPending(): void { for (const cancel of [...this.cancellations]) cancel(); }
+  private degrade(generation: number, message: string): void {
+    if (!this.owns(generation) || this.value.phase !== 'connected') return;
+    this.generation++;
+    this.token = undefined;
+    this.cancelPending();
+    this.publish({ ...this.value, phase: 'error', message });
+  }
   private request(path: string, method: 'GET' | 'POST', body: unknown, token: string | undefined): Promise<unknown> {
+    const generation = this.generation;
     const now = performance.now();
     if (now < this.deferredUntil) return Promise.reject(new RequestDeferred(this.deferredUntil - now));
     this.admittedRequests = this.admittedRequests.filter(at => at > now - 60_000);
@@ -198,15 +206,27 @@ export class ConnectionController {
       let settled = false;
       const finish = () => { settled = true; clearTimeout(timer); this.cancellations.delete(cancel); };
       const cancel = () => { finish(); reject(new Error('Request ownership ended.')); };
-      const timer = setTimeout(() => { finish(); reject(new TransportFailure('Memoro response timed out. Refresh or reconnect; the previous operation may have succeeded.')); }, this.watchdogMs);
+      const timer = setTimeout(() => {
+        finish();
+        this.degrade(generation, 'Memoro response timed out. Reconnect to resume delivery.');
+        reject(new TransportFailure('Memoro response timed out; the previous operation may have succeeded.'));
+      }, this.watchdogMs);
       this.cancellations.add(cancel);
       let pending: ReturnType<HttpTransport['request']>;
       try { pending = this.transport.request(this.value.endpoint + path, method, body, token); }
-      catch { finish(); reject(new TransportFailure('Memoro request could not start.')); return; }
+      catch {
+        finish();
+        this.degrade(generation, 'Memoro is unavailable. Reconnect to resume delivery.');
+        reject(new TransportFailure('Memoro transport failed; confirm the saved command after reconnecting.')); return;
+      }
       pending.then(response => {
         if (settled) return;
         finish();
         if (response.status !== 200) {
+          if (response.status === 401) {
+            this.degrade(generation, 'Authorization expired or was revoked. Pair again to resume delivery.');
+            reject(new ProtocolFailure('UNAUTHORIZED', false)); return;
+          }
           const failure = obsidianErrorSchema.safeParse(response.body);
           if (response.status === 429 || (failure.success && failure.data.code === 'BUSY')) {
             this.deferredUntil = performance.now() + 60_000;
@@ -218,7 +238,16 @@ export class ConnectionController {
           return;
         }
         resolve(response.body);
-      }, error => { if (settled) return; finish(); reject(error instanceof ProtocolFailure ? error : new TransportFailure('Memoro is unavailable. Check the local endpoint and reconnect.')); });
+      }, error => {
+        if (settled) return;
+        finish();
+        if (error instanceof ProtocolFailure) { reject(error); return; }
+        const code = error !== null && typeof error === 'object' && 'code' in error ? error.code : undefined;
+        const notSent = code === 'ECONNREFUSED' || code === 'ENETUNREACH' || code === 'EHOSTUNREACH';
+        this.degrade(generation, 'Memoro is unavailable. Reconnect to resume delivery.');
+        reject(new TransportFailure(notSent ? 'No connection to Memoro; this request was not delivered.'
+          : 'Connection lost; the previous operation may have succeeded.', notSent));
+      });
     });
   }
 }
@@ -227,7 +256,9 @@ export class ProtocolFailure extends Error {
   constructor(readonly code: string, readonly retryable: boolean) { super(`Memoro: ${code}. Check connection or queued operation.`); }
 }
 
-export class TransportFailure extends Error {}
+export class TransportFailure extends Error {
+  constructor(message: string, readonly notSent = false) { super(message); }
+}
 
 
 /** Admission has not sent bytes, or Memoro explicitly reported temporary overload. */

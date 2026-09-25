@@ -290,3 +290,17 @@ overload beyond the ordinary retry budget, and dirty-note continuation without a
 vault edit. T181 implementation is complete; T147 native/scale acceptance remains pending.
 Multiple vaults/processes share the server's global budget, so server BUSY can still occur;
 each instance backs off rather than claiming a reserved server quota.
+
+
+## T182 implemented (2026-09-25)
+
+Connected sessions downgrade to error on HTTP 401, transport loss/refusal and watchdog
+timeout. Tokens are cleared and pending requests are retired; stale replies cannot
+downgrade a replacement connection. Saved owner/command IDs remain for explicit
+reconnection and receipt-first recovery. Only explicit socket refusal/unreachable evidence
+marks a first request as not delivered; lost replies remain outcome unknown.
+
+Outbox waits for reconnection without discarding or replacing the saved command. The
+lost-response regression now reconnects explicitly and recovers the receipt with one POST
+total. Temporary HTTP INTERNAL retry and BUSY admission remain distinct. Fast plugin check
+passes 45/6 plus build; native disconnect/reconnect status-bar acceptance is pending.

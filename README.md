@@ -66,7 +66,8 @@ Confirmed whole-note observations retire automatically after durable delivery ev
 saved. Unchanged confirmed notes do not resubmit after restart. Request-budget waits resume
 automatically; they do not cancel sent commands or revoke follow permission.
 
-After restarting either app, pair again. Matching connection/workspace identities
+After restarting either app, an authorization failure or transport loss, pair again.
+The status bar leaves Connected immediately; saved commands remain in the delivery queue. Matching connection/workspace identities
 can recover pending receipts and replay the original command. An operation from a
 previous workspace/connection is never silently retargeted. **Cancel unsent** is
 available only before the first send. **Discard local tracking** does not undo or

@@ -83,6 +83,10 @@ describe('durable outbox', () => {
     store.enqueue(command);
     const worker = new OutboxWorker(store, connection, [1, 2, 4]);
     try {
+      await vi.waitFor(() => expect(connection.state.phase).toBe('error'));
+      expect(store.list()[0]?.command.commandId).toBe(command.commandId);
+      expect(store.list()[0]?.receipt).toBeNull();
+      await connection.connect('http://127.0.0.1:5678', 'a'.repeat(32));
       await vi.waitFor(() => expect(store.list()[0]?.receipt).toEqual(receipt));
       expect(posts).toBe(1);
     } finally { worker.dispose(); connection.dispose(); cleanup(); }
@@ -117,7 +121,7 @@ describe('durable outbox', () => {
     const { store, cleanup } = storeFixture(); store.enqueue(command); let posts = 0;
     const connection = await connect(async (_url, method) => {
       if (method === 'GET') return { status: 200, body: { kind: 'unknown', commandId: command.commandId, workspaceEpoch: command.workspaceEpoch } };
-      posts++; throw new Error('offline');
+      posts++; return { status: 500, body: { code: 'INTERNAL', message: 'Temporary service failure', retryable: true } };
     });
     const worker = new OutboxWorker(store, connection, [1, 2, 4]);
     try {
@@ -211,4 +215,18 @@ it('automatically resumes repeated server overload without exhausting delivery r
     expect(posts).toBe(5);
     expect(f.store.list()[0]?.receipt).toEqual(receipt);
   } finally { worker.dispose(); connection.dispose(); f.cleanup(); vi.useRealTimers(); }
+});
+
+
+it('distinguishes refused first delivery from an unknown previous outcome', async () => {
+  const f = storeFixture();
+  const connection = await connect(async () => { throw Object.assign(new Error('refused'), { code: 'ECONNREFUSED' }); });
+  const worker = new OutboxWorker(f.store, connection);
+  try {
+    worker.enqueue(command);
+    await vi.waitFor(() => expect(connection.state.phase).toBe('error'));
+    expect(worker.message(f.store.list()[0]!)).toContain('delivery did not start');
+    expect(f.store.list()[0]?.command.commandId).toBe(command.commandId);
+    expect(f.store.list()[0]?.receipt).toBeNull();
+  } finally { worker.dispose(); connection.dispose(); f.cleanup(); }
 });

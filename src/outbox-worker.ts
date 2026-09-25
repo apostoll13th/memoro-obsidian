@@ -1,5 +1,5 @@
 import type { ConnectionController} from './connection';
-import { ProtocolFailure, RequestDeferred } from './connection';
+import { ProtocolFailure, RequestDeferred, TransportFailure } from './connection';
 import type { OutboxOwner } from './outbox';
 import type { ObsidianCommand } from './protocol-v1';
 import type { OutboxStore} from './outbox';
@@ -36,7 +36,8 @@ export class OutboxWorker {
     if (entry.receipt) return 'Saved in Memoro';
     if (this.storageFailed) return 'Device storage failed. Reload the plugin before retrying.';
     const owner = this.store.savedOwner();
-    if (this.connection.state.phase !== 'connected' && entry.command.workspaceEpoch === owner?.workspaceEpoch && entry.command.connectionId === owner.connectionId) return 'Waiting for reconnection to the saved workspace';
+    if (this.connection.state.phase !== 'connected' && entry.command.workspaceEpoch === owner?.workspaceEpoch && entry.command.connectionId === owner.connectionId) return this.messages.get(entry.command.commandId) ?? (entry.sent
+      ? 'Outcome unknown — waiting for reconnection to check the saved command' : 'Waiting for reconnection to the saved workspace');
     if (!this.matches(entry)) return 'Previous workspace or connection — reconnect to the original owner, export or discard tracking';
     return this.messages.get(entry.command.commandId) ?? (entry.sent ? 'Outcome unknown — status check required' : 'Queued');
   }
@@ -96,6 +97,12 @@ export class OutboxWorker {
       if (error instanceof RequestDeferred) {
         this.messages.set(id, error.message);
         this.timer = setTimeout(() => { this.timer = undefined; this.wake(); }, error.retryAfterMs);
+        return;
+      }
+      if (this.connection.state.phase !== 'connected') {
+        this.messages.set(id, error instanceof TransportFailure && error.notSent && !entry.sent
+          ? 'No connection; delivery did not start. Reconnect to send the saved command.'
+          : 'Outcome unknown — reconnect to check the same saved command before retrying.');
         return;
       }
       const attempt = this.attempts.get(id) ?? 0;

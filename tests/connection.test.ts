@@ -142,3 +142,38 @@ it('paces the 200 origin/delivery requests for 100 changed notes below the serve
     expect(connection.state.phase).toBe('connected');
   } finally { connection.dispose(); clock.mockRestore(); vi.useRealTimers(); }
 });
+
+
+it.each(['unauthorized', 'refused', 'lost'] as const)('downgrades a connected session after %s without leaking credentials', async failure => {
+  const request = vi.fn<HttpTransport['request']>().mockResolvedValueOnce(info).mockResolvedValueOnce(paired);
+  if (failure === 'unauthorized') request.mockResolvedValueOnce({ status: 401, body: {} });
+  else request.mockRejectedValueOnce(Object.assign(new Error('transport'), failure === 'refused' ? { code: 'ECONNREFUSED' } : {}));
+  const controller = new ConnectionController({ request }, identity);
+  try {
+    await controller.connect('http://127.0.0.1:4567', code);
+    await expect(controller.focusMemoro()).rejects.toThrow();
+    expect(controller.state.phase).toBe('error');
+    expect(controller.state.connectionId).toBe(paired.body.connectionId);
+    expect(JSON.stringify(controller.state)).not.toContain(paired.body.token);
+    const calls = request.mock.calls.length;
+    await expect(controller.focusMemoro()).rejects.toThrow();
+    expect(request).toHaveBeenCalledTimes(calls);
+  } finally { controller.dispose(); }
+});
+
+it('ignores a late unauthorized response from a replaced connection', async () => {
+  const pending = gate<{ status: number; body: unknown }>();
+  const request = vi.fn<HttpTransport['request']>()
+    .mockResolvedValueOnce(info).mockResolvedValueOnce(paired).mockReturnValueOnce(pending.promise)
+    .mockResolvedValueOnce(info).mockResolvedValueOnce(paired);
+  const controller = new ConnectionController({ request }, identity);
+  try {
+    await controller.connect('http://127.0.0.1:4567', code);
+    const stale = controller.focusMemoro();
+    const rejected = expect(stale).rejects.toThrow();
+    await controller.connect('http://127.0.0.1:4567', code);
+    pending.resolve({ status: 401, body: {} });
+    await rejected;
+    expect(controller.state.phase).toBe('connected');
+  } finally { controller.dispose(); }
+});
