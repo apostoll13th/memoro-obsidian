@@ -261,3 +261,16 @@ version its new persisted delivery evidence rather than silently extending v2.
 Fast npm run check: 34 tests / 6 files, typecheck/lint/build pass. Native upgrade rehearsal
 is pending. Existing packaged candidate/pair is historical; this commit is not a newly
 accepted install candidate. Next: T181 bounded observation delivery.
+
+
+## T181 delivery evidence implemented; pacing pending (2026-09-25)
+
+Outbox format 3 atomically records delivered digest/head bound to connection/epoch/note/
+enrollment/identity and retires confirmed observe_note entries. Explicit capture receipts
+and uncertain sent bodies remain. Legacy acknowledged observations are migrated with a
+private old-format backup. Queue overflow has an actionable message.
+
+Fast checks cover 102 edits without queue growth, persisted evidence, mismatched receipts,
+identity boundaries, full-queue refusal and a restarted observer making zero requests for
+unchanged confirmed content. API pacing/retry for changed 100-note restart remains to be
+implemented before T181 is complete. Native/scale acceptance remains T147 by owner signal.

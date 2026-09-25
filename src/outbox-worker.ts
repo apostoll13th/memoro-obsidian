@@ -102,6 +102,9 @@ export class OutboxWorker {
       } else this.paused.add(id);
     } finally {
       this.running = false;
+      if (!this.disposed && !this.store.list().some(item => item.command.commandId === id)) {
+        this.attempts.delete(id); this.paused.delete(id); this.messages.delete(id);
+      }
       if (!this.disposed) { this.changed(); this.wake(); }
     }
   }

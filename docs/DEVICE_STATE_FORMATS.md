@@ -7,7 +7,7 @@ protocol version or Obsidian plugin version. Each file has its own strict versio
 | --- | --- | --- |
 | installation.json | 1 | Unchanged installation UUID |
 | vault-<path-hash>.json | 1 | Unchanged vault UUID and endpoint |
-| outbox-<vault-id>.json | 2 | Reads legacy v1, writes v2 |
+| outbox-<vault-id>.json | 3 | Reads legacy v1/v2, writes v3 |
 | notes-<vault-id>.json | 2 | Reads legacy v1, writes v2 |
 | follows-<vault-id>.json | 1 | Unchanged enrollment/pending consent format |
 
@@ -16,7 +16,7 @@ Notes v2 formalizes identityMode. Earlier 0.2.0 development builds wrote these e
 under v1; migration accepts that known shape as well as original v1 defaults. Every
 command/receipt/vault/duplicate-identity check runs before migration writes.
 
-Migration creates a private, durable <file>.v1-backup-<uuid> JSON recovery copy before
+Migration creates a private, durable <file>.v<previous-version>-backup-<uuid> JSON recovery copy before
 atomically publishing the new file with fsync. It preserves pending and sent command IDs,
 command bodies, receipts, origin heads and note IDs. It does not grant consent or confirm
 a prior-session note. A backup contains original parsed JSON, not necessarily original
@@ -41,6 +41,13 @@ by hand: fields and semantics may be incompatible.
 6. Keep the newer-state copy until all operations are reconciled. Delete obsolete
    migration backups explicitly; they may contain private approved note text.
 
-T181 will add delivery-evidence fields with another explicit format upgrade; v2 is not
-an extensible unversioned envelope. API v1 fixtures and pinned protocol files remain
+T181 introduces outbox v3 with bounded delivered-observation evidence: connection, epoch,
+note, enrollment, identity mode, digest and acknowledged Source version. A digest covers
+saved text, title, path and identity mode. Acknowledgement publishes evidence/head and
+retires the observation in one atomic file replacement. Explicit capture receipts remain
+until cleared; unknown/sent observations are not discarded. V1/v2 migration reconstructs
+evidence from matching acknowledged observations before retiring those rows, retaining
+a v1/v2 backup. Evidence is capped at 10,000 identities; eviction can require a later
+safe observation, never suppress an unknown command. V2 is not an extensible unversioned
+envelope. API v1 fixtures and pinned protocol files remain
 unchanged by T185. Native upgrade/downgrade rehearsal is pending an owner signal.

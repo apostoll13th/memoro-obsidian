@@ -81,7 +81,7 @@ export function assertStateVersion(value: unknown, label: string, supported: rea
 }
 
 /** Backup precedes atomic replacement. Retained backups require explicit owner cleanup. */
-export function migratePrivateJson(path: string, original: unknown, next: unknown): void {
-  createPrivateJson(`${path}.v1-backup-${randomUUID()}`, original);
+export function migratePrivateJson(path: string, original: unknown, next: unknown, previousVersion = 1): void {
+  createPrivateJson(`${path}.v${previousVersion}-backup-${randomUUID()}`, original);
   writePrivateJson(path, next);
 }

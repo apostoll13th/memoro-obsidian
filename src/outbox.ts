@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { obsidianCommandSchema, obsidianReceiptSchema, type ObsidianCommand } from './protocol-v1';
@@ -9,8 +10,10 @@ const ownerSchema = z.strictObject({ connectionId: z.uuid(), workspaceEpoch: z.u
   capabilities: z.array(z.enum(['capture_selection', 'observe_note', 'status'])).max(3),
   grantedScopes: z.array(z.enum(['capture', 'status', 'observe'])).max(3).optional() });
 const headSchema = z.strictObject({ connectionId: z.uuid(), workspaceEpoch: z.uuid(), noteId: z.uuid(), sourceVersionId: z.uuid().nullable() });
-const fileSchema = z.strictObject({ version: z.literal(2), entries: z.array(entrySchema).max(100),
-  owner: ownerSchema.nullable().default(null), heads: z.array(headSchema).max(10000).default([]) });
+const deliverySchema = headSchema.extend({ enrollmentId: z.uuid(),
+  identityMode: z.enum(['device_registry', 'frontmatter']), digest: z.string().regex(/^[0-9a-f]{64}$/) });
+const fileSchema = z.strictObject({ version: z.literal(3), entries: z.array(entrySchema).max(100),
+  owner: ownerSchema.nullable().default(null), heads: z.array(headSchema).max(10000).default([]), delivered: z.array(deliverySchema).max(10000).default([]) });
 export type OutboxOwner = z.infer<typeof ownerSchema>;
 export type OutboxEntry = z.infer<typeof entrySchema>;
 export type Receipt = z.infer<typeof obsidianReceiptSchema>;
@@ -22,21 +25,51 @@ export class OutboxStore {
   private value: OutboxEntry[];
   private owner: OutboxOwner | null;
   private heads: z.infer<typeof headSchema>[];
+  private delivered: z.infer<typeof deliverySchema>[];
   constructor(directory: string, private readonly vaultId: string) {
     this.path = join(directory, `outbox-${z.uuid().parse(vaultId)}.json`);
     const stored = readPrivateJson(this.path, MAX_BYTES);
-    assertStateVersion(stored, 'Delivery queue', [1, 2]);
-    const legacy = stored !== undefined && (stored as { version: number }).version === 1;
-    const parsed = fileSchema.parse(stored === undefined ? { version: 2, entries: [] }
-      : legacy ? { ...(stored as object), version: 2 } : stored);
-    this.value = parsed.entries; this.owner = parsed.owner; this.heads = parsed.heads;
+    assertStateVersion(stored, 'Delivery queue', [1, 2, 3]);
+    const legacy = stored !== undefined && (stored as { version: number }).version < 3;
+    const parsed = fileSchema.parse(stored === undefined ? { version: 3, entries: [] }
+      : legacy ? { ...(stored as object), version: 3 } : stored);
+    this.value = parsed.entries; this.owner = parsed.owner; this.heads = parsed.heads; this.delivered = parsed.delivered;
     if (new Set(this.heads.map(head => JSON.stringify([head.connectionId, head.workspaceEpoch, head.noteId]))).size !== this.heads.length) throw new Error('Conflicting saved Source heads');
+    if (new Set(this.delivered.map(item => JSON.stringify([item.connectionId, item.workspaceEpoch,
+      item.noteId, item.enrollmentId, item.identityMode]))).size !== this.delivered.length) {
+      throw new Error('Conflicting delivered observation evidence');
+    }
     for (const entry of this.value) {
       if (entry.command.origin.vaultId !== vaultId) throw new Error('Outbox vault identity mismatch');
       if (entry.receipt) verifyReceipt(entry.command, entry.receipt);
     }
     if (new Set(this.value.map(entry => entry.command.commandId)).size !== this.value.length) throw new Error('Duplicate outbox identity');
-    if (legacy) migratePrivateJson(this.path, stored, parsed);
+    if (legacy) {
+      // Recover delivery evidence from old acknowledged observations before retiring them.
+      for (const entry of this.value) {
+        if (entry.command.operation === 'observe_note' && entry.receipt) {
+          this.delivered = this.updatedDelivery(entry.command, entry.receipt);
+        }
+      }
+      this.value = this.value.filter(entry => entry.command.operation !== 'observe_note' || !entry.receipt);
+      migratePrivateJson(this.path, stored, { ...parsed, entries: this.value, delivered: this.delivered },
+        (stored as { version: number }).version);
+    }
+  }
+  hasDeliveredObservation(command: Pick<Extract<ObsidianCommand, { operation: 'observe_note' }>,
+    'connectionId' | 'workspaceEpoch' | 'enrollmentId' | 'origin' | 'snapshot'>): boolean {
+    return this.delivered.some(item => item.connectionId === command.connectionId
+      && item.workspaceEpoch === command.workspaceEpoch && item.noteId === command.origin.noteId
+      && item.enrollmentId === command.enrollmentId && item.identityMode === command.origin.identityMode
+      && item.digest === observationDigest(command.snapshot, command.origin));
+  }
+  private updatedDelivery(command: Extract<ObsidianCommand, { operation: 'observe_note' }>, receipt: Receipt) {
+    const next = deliverySchema.parse({ connectionId: command.connectionId, workspaceEpoch: command.workspaceEpoch,
+      noteId: command.origin.noteId, enrollmentId: command.enrollmentId, identityMode: command.origin.identityMode,
+      sourceVersionId: receipt.sourceVersionId, digest: observationDigest(command.snapshot, command.origin) });
+    return [...this.delivered.filter(item => item.connectionId !== next.connectionId
+      || item.workspaceEpoch !== next.workspaceEpoch || item.noteId !== next.noteId
+      || item.enrollmentId !== next.enrollmentId || item.identityMode !== next.identityMode), next].slice(-10000);
   }
   savedOwner(): OutboxOwner | null { return structuredClone(this.owner); }
   rememberOwner(owner: OutboxOwner | null): void {
@@ -74,6 +107,7 @@ export class OutboxStore {
     // Only automatic unsent observations can be replaced. Explicit captures and all
     // sent bodies remain immutable; replacement has a fresh command identity.
     const retained = this.value.filter(entry => !(sameNote(entry) && !entry.sent && entry.command.operation === 'observe_note'));
+    if (retained.length >= 100) throw new Error('Delivery queue is full (100 operations). Resolve or export pending work before following more changes.');
     this.save([...retained, { command, sent: false, receipt: null }]);
   }
   markSent(commandId: string): void {
@@ -83,11 +117,15 @@ export class OutboxStore {
     const entry = this.require(commandId);
     verifyReceipt(entry.command, receipt);
     const parsed = obsidianReceiptSchema.parse(receipt);
-    const entries = this.value.map(item => item.command.commandId === commandId ? { ...item, sent: true, receipt: parsed } : item);
+    const entries = entry.command.operation === 'observe_note'
+      ? this.value.filter(item => item.command.commandId !== commandId)
+      : this.value.map(item => item.command.commandId === commandId ? { ...item, sent: true, receipt: parsed } : item);
+    const delivered = entry.command.operation === 'observe_note'
+      ? this.updatedDelivery(entry.command, parsed) : this.delivered;
     // Receipt and derived origin head publish together, so clearing a confirmed row
     // cannot lose the last known base for a later explicit offline capture.
     this.save(entries, this.owner, this.updatedHeads({ noteId: entry.command.origin.noteId,
-      connectionId: entry.command.connectionId, workspaceEpoch: entry.command.workspaceEpoch, sourceVersionId: parsed.sourceVersionId }));
+      connectionId: entry.command.connectionId, workspaceEpoch: entry.command.workspaceEpoch, sourceVersionId: parsed.sourceVersionId }), delivered);
   }
 
   cancelUnsent(commandId: string): void {
@@ -103,7 +141,7 @@ export class OutboxStore {
     this.require(commandId);
     this.save(this.value.filter(item => item.command.commandId !== commandId));
   }
-  exportJson(): string { return JSON.stringify({ version: 2, entries: this.value, owner: this.owner, heads: this.heads }, null, 2); }
+  exportJson(): string { return JSON.stringify({ version: 3, entries: this.value, owner: this.owner, heads: this.heads, delivered: this.delivered }, null, 2); }
   private require(id: string): OutboxEntry {
     const entry = this.value.find(item => item.command.commandId === id);
     if (!entry) throw new Error('Queue entry not found');
@@ -113,15 +151,15 @@ export class OutboxStore {
     this.require(id);
     this.save(this.value.map(entry => entry.command.commandId === id ? update(entry) : entry));
   }
-  private save(entries: OutboxEntry[], owner = this.owner, heads = this.heads): void {
+  private save(entries: OutboxEntry[], owner = this.owner, heads = this.heads, delivered = this.delivered): void {
     this.assertWritable();
-    const next = fileSchema.parse({ version: 2, entries, owner, heads });
+    const next = fileSchema.parse({ version: 3, entries, owner, heads, delivered });
     if (Buffer.byteLength(JSON.stringify(next)) > MAX_BYTES) throw new Error('Queue full: export or resolve existing operations first (100 operations / 16 MiB).');
     // Publish memory only after file and directory fsync succeed. On any ambiguous I/O
     // failure retire this owner: it must reopen the authoritative file before retrying.
     try { writePrivateJson(this.path, next); }
     catch { this.failed = true; throw new Error('Queue storage failed. Reload the plugin before further queue changes.'); }
-    this.value = next.entries; this.owner = next.owner; this.heads = next.heads;
+    this.value = next.entries; this.owner = next.owner; this.heads = next.heads; this.delivered = next.delivered;
   }
   close(): void { this.failed = true; }
   private failed = false;
@@ -130,4 +168,9 @@ export class OutboxStore {
 export function verifyReceipt(command: ObsidianCommand, receipt: Receipt): void {
   const parsed = obsidianReceiptSchema.parse(receipt);
   if (parsed.commandId !== command.commandId || parsed.workspaceEpoch !== command.workspaceEpoch) throw new Error('Receipt identity mismatch');
+}
+
+
+export function observationDigest(snapshot: string, origin: { pathHint: string; title: string; identityMode: string }): string {
+  return createHash('sha256').update(JSON.stringify([snapshot, origin.pathHint, origin.title, origin.identityMode])).digest('hex');
 }

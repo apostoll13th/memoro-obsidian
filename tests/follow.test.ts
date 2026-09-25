@@ -60,10 +60,11 @@ it('fails closed on partial metadata, duplicate IDs, oversized inventories and i
 });
 it('observes only confirmed enrolled saved text and discards late reads after identity changes', async () => {
   const f = fixture(); const delivered: unknown[] = [];
+  let originReads = 0;
   const connection = new ConnectionController({ request: async (url, _method, body) => {
     if (url.endsWith('/v1/info')) return { status: 200, body: { protocolVersion: 1, workspaceEpoch: f.workspaceEpoch, workspaceLabel: 'Test', capabilities: ['observe_note', 'status'] } };
     if (url.endsWith('/v1/pair')) return { status: 200, body: { protocolVersion: 1, workspaceEpoch: f.workspaceEpoch, connectionId: f.connectionId, token: 'a'.repeat(43), grantedScopes: ['capture', 'status', 'observe'] } };
-    if (url.includes('/v1/origins/')) return { status: 200, body: null };
+    if (url.includes('/v1/origins/')) { originReads++; return { status: 200, body: null }; }
     if (url.endsWith('/v1/commands')) { delivered.push(body); const command = body as ObsidianCommand;
       return { status: 200, body: { commandId: command.commandId, workspaceEpoch: command.workspaceEpoch,
         sourceId: randomUUID(), sourceVersionId: randomUUID(), documentId: null } }; }
@@ -85,6 +86,19 @@ it('observes only confirmed enrolled saved text and discards late reads after id
   read = async () => ({ text: '# Latest', title: 'Note', path: 'Note.md' });
   await observer.flush(); await vi.waitFor(() => expect(delivered).toHaveLength(1));
   expect(delivered[0]).toMatchObject({ operation: 'observe_note', snapshot: '# Latest', enrollmentId: f.enrollment.id });
+  await vi.waitFor(() => expect(f.store.list()).toHaveLength(0));
+  observer.dispose(); worker.dispose();
+  const reopened = new OutboxStore(f.directory, f.vaultId);
+  const resumedWorker = new OutboxWorker(reopened, connection, []);
+  const resumed = new NoteObserver(f.follows, connection, resumedWorker, { permitted: () => true, read: reader }, 60000);
+  cleanups.push(() => { resumed.dispose(); resumedWorker.dispose(); });
+  const readsBefore = originReads;
+  resumed.reconcile();
+  await resumed.flush();
+  expect(originReads).toBe(readsBefore);
+  expect(delivered).toHaveLength(1);
+  expect(reopened.list()).toHaveLength(0);
+
 });
 
 it('updates rename hints without rewriting pending permission commands and relinks a new epoch explicitly', () => {
@@ -130,4 +144,46 @@ it('selects a fixed bounded folder/tag set with exclusions before any note reads
   expect(selectFollowScope(notes, { kind: 'note', value: 'Other/C.md', exclusions: [] })).toEqual(['Other/C.md']);
   expect(() => selectFollowScope(Array.from({ length: 11 }, (_, index) => ({ path: `Class/${index}.md`, tags: [] })), { kind: 'folder', value: 'Class', exclusions: [] })).toThrow('ten notes');
   expect(() => selectFollowScope(notes, { kind: 'folder', value: '/', exclusions: [] })).toThrow('explicit');
+});
+
+it('retires 102 confirmed observations atomically and keeps delivered evidence through restart', () => {
+  const f = fixture();
+  let latest = f.observation;
+  for (let version = 0; version < 102; version++) {
+    latest = { ...f.observation, commandId: randomUUID(), snapshot: `# Revision ${version}` };
+    f.store.enqueueObservation(latest);
+    f.store.markSent(latest.commandId);
+    expect(f.store.hasDeliveredObservation(latest)).toBe(false);
+    f.store.acknowledge(latest.commandId, { commandId: latest.commandId, workspaceEpoch: latest.workspaceEpoch,
+      sourceId: randomUUID(), sourceVersionId: randomUUID(), documentId: null });
+    expect(f.store.list()).toHaveLength(0);
+  }
+  const reopened = new OutboxStore(f.directory, f.vaultId);
+  expect(reopened.hasDeliveredObservation(latest)).toBe(true);
+  expect(reopened.hasDeliveredObservation({ ...latest, enrollmentId: randomUUID() })).toBe(false);
+  expect(reopened.hasDeliveredObservation({ ...latest, workspaceEpoch: randomUUID() })).toBe(false);
+  expect(reopened.hasDeliveredObservation({ ...latest, origin: { ...latest.origin, title: 'Renamed' } })).toBe(false);
+  expect(reopened.hasDeliveredObservation({ ...latest, snapshot: 'Edited' })).toBe(false);
+});
+
+it('does not retire uncertain observations or acknowledge a mismatched receipt', () => {
+  const f = fixture();
+  f.store.enqueueObservation(f.observation);
+  f.store.markSent(f.observation.commandId);
+  expect(() => f.store.acknowledge(f.observation.commandId, {
+    commandId: randomUUID(), workspaceEpoch: f.workspaceEpoch, sourceId: randomUUID(),
+    sourceVersionId: randomUUID(), documentId: null,
+  })).toThrow('identity mismatch');
+  const reopened = new OutboxStore(f.directory, f.vaultId);
+  expect(reopened.list()[0]).toMatchObject({ sent: true, receipt: null });
+  expect(reopened.hasDeliveredObservation(f.observation)).toBe(false);
+});
+
+it('reports actionable overflow when observations cannot replace any unsent entry', () => {
+  const f = fixture();
+  for (let index = 0; index < 100; index++) f.store.enqueueObservation({
+    ...f.observation, commandId: randomUUID(), origin: { ...f.observation.origin, noteId: randomUUID() },
+  });
+  expect(() => f.store.enqueueObservation(f.observation)).toThrow('Delivery queue is full');
+  expect(f.store.list()).toHaveLength(100);
 });
