@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { z } from 'zod';
 import { obsidianCommandSchema, obsidianReceiptSchema, type ObsidianCommand } from './protocol-v1';
-import { readPrivateJson, writePrivateJson } from './device-state';
+import { readPrivateJson, writePrivateJson, assertStateVersion, migratePrivateJson } from './device-state';
 
 const entrySchema = z.strictObject({ command: obsidianCommandSchema, sent: z.boolean(),
   receipt: obsidianReceiptSchema.nullable() });
@@ -9,7 +9,7 @@ const ownerSchema = z.strictObject({ connectionId: z.uuid(), workspaceEpoch: z.u
   capabilities: z.array(z.enum(['capture_selection', 'observe_note', 'status'])).max(3),
   grantedScopes: z.array(z.enum(['capture', 'status', 'observe'])).max(3).optional() });
 const headSchema = z.strictObject({ connectionId: z.uuid(), workspaceEpoch: z.uuid(), noteId: z.uuid(), sourceVersionId: z.uuid().nullable() });
-const fileSchema = z.strictObject({ version: z.literal(1), entries: z.array(entrySchema).max(100),
+const fileSchema = z.strictObject({ version: z.literal(2), entries: z.array(entrySchema).max(100),
   owner: ownerSchema.nullable().default(null), heads: z.array(headSchema).max(10000).default([]) });
 export type OutboxOwner = z.infer<typeof ownerSchema>;
 export type OutboxEntry = z.infer<typeof entrySchema>;
@@ -25,7 +25,10 @@ export class OutboxStore {
   constructor(directory: string, private readonly vaultId: string) {
     this.path = join(directory, `outbox-${z.uuid().parse(vaultId)}.json`);
     const stored = readPrivateJson(this.path, MAX_BYTES);
-    const parsed = fileSchema.parse(stored ?? { version: 1, entries: [] });
+    assertStateVersion(stored, 'Delivery queue', [1, 2]);
+    const legacy = stored !== undefined && (stored as { version: number }).version === 1;
+    const parsed = fileSchema.parse(stored === undefined ? { version: 2, entries: [] }
+      : legacy ? { ...(stored as object), version: 2 } : stored);
     this.value = parsed.entries; this.owner = parsed.owner; this.heads = parsed.heads;
     if (new Set(this.heads.map(head => JSON.stringify([head.connectionId, head.workspaceEpoch, head.noteId]))).size !== this.heads.length) throw new Error('Conflicting saved Source heads');
     for (const entry of this.value) {
@@ -33,6 +36,7 @@ export class OutboxStore {
       if (entry.receipt) verifyReceipt(entry.command, entry.receipt);
     }
     if (new Set(this.value.map(entry => entry.command.commandId)).size !== this.value.length) throw new Error('Duplicate outbox identity');
+    if (legacy) migratePrivateJson(this.path, stored, parsed);
   }
   savedOwner(): OutboxOwner | null { return structuredClone(this.owner); }
   rememberOwner(owner: OutboxOwner | null): void {
@@ -99,7 +103,7 @@ export class OutboxStore {
     this.require(commandId);
     this.save(this.value.filter(item => item.command.commandId !== commandId));
   }
-  exportJson(): string { return JSON.stringify({ version: 1, entries: this.value, owner: this.owner, heads: this.heads }, null, 2); }
+  exportJson(): string { return JSON.stringify({ version: 2, entries: this.value, owner: this.owner, heads: this.heads }, null, 2); }
   private require(id: string): OutboxEntry {
     const entry = this.value.find(item => item.command.commandId === id);
     if (!entry) throw new Error('Queue entry not found');
@@ -111,7 +115,7 @@ export class OutboxStore {
   }
   private save(entries: OutboxEntry[], owner = this.owner, heads = this.heads): void {
     this.assertWritable();
-    const next = fileSchema.parse({ version: 1, entries, owner, heads });
+    const next = fileSchema.parse({ version: 2, entries, owner, heads });
     if (Buffer.byteLength(JSON.stringify(next)) > MAX_BYTES) throw new Error('Queue full: export or resolve existing operations first (100 operations / 16 MiB).');
     // Publish memory only after file and directory fsync succeed. On any ambiguous I/O
     // failure retire this owner: it must reopen the authoritative file before retrying.

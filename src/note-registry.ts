@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { readPrivateJson, writePrivateJson } from './device-state';
+import { readPrivateJson, writePrivateJson, assertStateVersion, migratePrivateJson } from './device-state';
 const record = z.strictObject({ path: z.string().min(1).max(2048), noteId: z.uuid(), identityMode: z.enum(['device_registry', 'frontmatter']).default('device_registry') });
-const schema = z.strictObject({ version: z.literal(1), notes: z.array(record).max(10000) });
+const schema = z.strictObject({ version: z.literal(2), notes: z.array(record).max(10000) });
 
 /** Path is only a navigation hint. A prior-session path requires explicit owner confirmation. */
 export class NoteRegistry {
@@ -14,9 +14,14 @@ export class NoteRegistry {
   constructor(directory: string, vaultId: string) {
     this.path = join(directory, `notes-${z.uuid().parse(vaultId)}.json`);
     const stored = readPrivateJson(this.path);
-    this.records = stored === undefined ? [] : schema.parse(stored).notes;
+    assertStateVersion(stored, 'Note registry', [1, 2]);
+    const legacy = stored !== undefined && (stored as { version: number }).version === 1;
+    const parsed = schema.parse(stored === undefined ? { version: 2, notes: [] }
+      : legacy ? { ...(stored as object), version: 2 } : stored);
+    this.records = parsed.notes;
     if (new Set(this.records.map(item => item.path)).size !== this.records.length ||
       new Set(this.records.map(item => item.noteId)).size !== this.records.length) throw new Error('Conflicting local note identities');
+    if (legacy) migratePrivateJson(this.path, stored, parsed);
   }
   find(noteId: string) {
     const entry = this.records.find(item => item.noteId === noteId);
@@ -59,7 +64,7 @@ export class NoteRegistry {
   close(): void { this.closed = true; this.confirmed.clear(); }
   private save(notes: z.infer<typeof record>[]): void {
     if (this.closed) throw new Error('Note registry is unavailable; reload the plugin');
-    const next = schema.parse({ version: 1, notes });
+    const next = schema.parse({ version: 2, notes });
     if (Buffer.byteLength(JSON.stringify(next)) > 2 * 1024 * 1024) throw new Error('Local note registry is full');
     try { writePrivateJson(this.path, next); } catch { this.closed = true; throw new Error('Note identity could not be saved. Reload the plugin.'); }
     this.records = next.notes;

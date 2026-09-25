@@ -69,3 +69,19 @@ export function createPrivateJson(path: string, value: unknown): void {
     try { fsyncSync(directory); } finally { closeSync(directory); }
   } finally { rmSync(temporary, { force: true }); }
 }
+
+
+/** Reject unknown formats before any migration or write; never reset to empty state. */
+export function assertStateVersion(value: unknown, label: string, supported: readonly number[]): void {
+  if (value === undefined) return;
+  const version = value !== null && typeof value === 'object' && 'version' in value ? value.version : undefined;
+  if (typeof version !== 'number' || !supported.includes(version)) {
+    throw new Error(`${label} uses an unsupported state format (${String(version)}). Reinstall a compatible plugin; the file was not changed.`);
+  }
+}
+
+/** Backup precedes atomic replacement. Retained backups require explicit owner cleanup. */
+export function migratePrivateJson(path: string, original: unknown, next: unknown): void {
+  createPrivateJson(`${path}.v1-backup-${randomUUID()}`, original);
+  writePrivateJson(path, next);
+}

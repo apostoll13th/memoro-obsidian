@@ -1,0 +1,46 @@
+# Device state format contract (T185)
+
+Device state is private to this Linux installation, outside the vault. It is not a Memoro
+protocol version or Obsidian plugin version. Each file has its own strict version:
+
+| File | Current format | Upgrade |
+| --- | --- | --- |
+| installation.json | 1 | Unchanged installation UUID |
+| vault-<path-hash>.json | 1 | Unchanged vault UUID and endpoint |
+| outbox-<vault-id>.json | 2 | Reads legacy v1, writes v2 |
+| notes-<vault-id>.json | 2 | Reads legacy v1, writes v2 |
+| follows-<vault-id>.json | 1 | Unchanged enrollment/pending consent format |
+
+Outbox v2 formalizes the 0.2.0 entries/owner/heads shape, including owner grantedScopes.
+Notes v2 formalizes identityMode. Earlier 0.2.0 development builds wrote these extensions
+under v1; migration accepts that known shape as well as original v1 defaults. Every
+command/receipt/vault/duplicate-identity check runs before migration writes.
+
+Migration creates a private, durable <file>.v1-backup-<uuid> JSON recovery copy before
+atomically publishing the new file with fsync. It preserves pending and sent command IDs,
+command bodies, receipts, origin heads and note IDs. It does not grant consent or confirm
+a prior-session note. A backup contains original parsed JSON, not necessarily original
+whitespace. Failed replacement may leave an extra backup; do not clean these automatically.
+
+Unknown versions or invalid contents are rejected; no empty-state fallback or overwrite
+is permitted. Existing v1-only plugin builds reject v2 at their strict version check.
+Reinstall a compatible build to access current state. Never change the version number
+by hand: fields and semantics may be incompatible.
+
+## Downgrade and recovery
+
+1. Disable the plugin and close other instances using its device state.
+2. Copy the entire private installation state directory to a private recovery location.
+3. Prefer reinstalling the last compatible build; this preserves current pending work.
+4. Restoring a v1 backup is an explicit rollback to the moment before migration, not a
+   conversion of newer state. Compare/export newer queued operations first. Lost-response
+   operations must be checked in Memoro; restoring old tracking does not undo server work.
+5. A matching pre-upgrade snapshot of all affected files is required for a deliberate
+   old-build rollback. Do not mix a stale notes file with a newer queue or consent file.
+   Current-only approvals/commands cannot safely be reconstructed by editing JSON.
+6. Keep the newer-state copy until all operations are reconciled. Delete obsolete
+   migration backups explicitly; they may contain private approved note text.
+
+T181 will add delivery-evidence fields with another explicit format upgrade; v2 is not
+an extensible unversioned envelope. API v1 fixtures and pinned protocol files remain
+unchanged by T185. Native upgrade/downgrade rehearsal is pending an owner signal.

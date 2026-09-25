@@ -248,3 +248,16 @@ Default to relevant fast checks, compact log summaries and no unchanged reruns.
 Documentation changes require only whitespace/link/config validation. Plugin CI
 check/build remains automatic and does not launch apps. Follow the shared Memoro
 TESTING.md execution policy; skipped heavy checks are not successful test evidence.
+
+## T185 implemented (2026-09-25)
+
+Outbox and note registry now use explicit format 2 with validated legacy-v1 migration.
+A durable private v1 JSON backup precedes atomic replacement. Pending/sent work and note
+identity survive; unknown versions fail without overwriting files. Installation/vault
+and follow formats remain v1 because their shapes are unchanged. See
+[device format and downgrade contract](DEVICE_STATE_FORMATS.md). T181 must explicitly
+version its new persisted delivery evidence rather than silently extending v2.
+
+Fast npm run check: 34 tests / 6 files, typecheck/lint/build pass. Native upgrade rehearsal
+is pending. Existing packaged candidate/pair is historical; this commit is not a newly
+accepted install candidate. Next: T181 bounded observation delivery.
