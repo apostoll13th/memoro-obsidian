@@ -16,7 +16,7 @@ it('upgrades legacy pending delivery without changing sent intent and preserves 
     writeFileSync(path, JSON.stringify(legacy));
     const store = new OutboxStore(root, command.origin.vaultId);
     expect(store.list()).toEqual(legacy.entries);
-    expect(JSON.parse(readFileSync(path, 'utf8')).version).toBe(3);
+    expect(JSON.parse(readFileSync(path, 'utf8')).version).toBe(4);
     const backup = readdirSync(root).find(name => name.includes('.v1-backup-'))!;
     expect(JSON.parse(readFileSync(join(root, backup), 'utf8'))).toEqual(legacy);
     expect(new OutboxStore(root, command.origin.vaultId).list()).toEqual(legacy.entries);

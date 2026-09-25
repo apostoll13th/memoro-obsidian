@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -59,7 +59,7 @@ it('fails closed on partial metadata, duplicate IDs, oversized inventories and i
   let active = true;
   await expect(uniqueNoteIdentities(Array.from({ length: 101 }, (_, index) => ({ path: `${index}`, ready: true, identity: undefined })), () => active, async () => { active = false; })).rejects.toThrow('changed');
 });
-it('observes only confirmed enrolled saved text and discards late reads after identity changes', async () => {
+it.each([false, true])('observes confirmed text, fences late reads and reconciles once after migration=%s', async (migrated) => {
   const f = fixture(); const delivered: unknown[] = [];
   let originReads = 0;
   const connection = new ConnectionController({ request: async (url, _method, body) => {
@@ -89,16 +89,26 @@ it('observes only confirmed enrolled saved text and discards late reads after id
   expect(delivered[0]).toMatchObject({ operation: 'observe_note', snapshot: '# Latest', enrollmentId: f.enrollment.id });
   await vi.waitFor(() => expect(f.store.list()).toHaveLength(0));
   observer.dispose(); worker.dispose();
+  if (migrated) {
+    const path = join(f.directory, `outbox-${f.vaultId}.json`);
+    const legacy = JSON.parse(readFileSync(path, 'utf8'));
+    legacy.version = 3; delete legacy.legacyObservationIds;
+    writeFileSync(path, JSON.stringify(legacy));
+  }
   const reopened = new OutboxStore(f.directory, f.vaultId);
   const resumedWorker = new OutboxWorker(reopened, connection, []);
-  const resumed = new NoteObserver(f.follows, connection, resumedWorker, { permitted: () => true, read: reader }, 60000);
+  const resumed = new NoteObserver(new FollowStore(f.directory, f.vaultId), connection, resumedWorker, { permitted: () => true, read: reader }, 60000);
   cleanups.push(() => { resumed.dispose(); resumedWorker.dispose(); });
   const readsBefore = originReads;
   resumed.reconcile();
   await resumed.flush();
-  expect(originReads).toBe(readsBefore);
-  expect(delivered).toHaveLength(1);
-  expect(reopened.list()).toHaveLength(0);
+  const expected = migrated ? 2 : 1;
+  await vi.waitFor(() => expect(delivered).toHaveLength(expected));
+  await vi.waitFor(() => expect(reopened.list()).toHaveLength(0));
+  expect(originReads).toBe(readsBefore + (migrated ? 1 : 0));
+  const afterRepair = originReads;
+  resumed.reconcile(); await resumed.flush();
+  expect(originReads).toBe(afterRepair); expect(delivered).toHaveLength(expected);
 
 });
 

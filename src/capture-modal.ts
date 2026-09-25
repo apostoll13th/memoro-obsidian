@@ -3,7 +3,8 @@ import { retireReplacedNote } from './retire-replaced-note';
 import { Modal, Notice, Setting, type App, type TFile } from 'obsidian';
 import { randomUUID } from 'node:crypto';
 import { obsidianCommandSchema } from './protocol-v1';
-import { TransportFailure, ProtocolFailure, type ConnectionController } from './connection';
+import type { ConnectionController } from './connection';
+import { resolveCaptureBase } from './capture-base';
 import type { NoteRegistry } from './note-registry';
 import type { OutboxWorker } from './outbox-worker';
 import type { selectionPreview } from './selection';
@@ -61,27 +62,9 @@ export class CaptureModal extends Modal {
             }
           }
           const noteId = enrolledId ??= this.registry.enroll(this.originalPath, choice === 'same');
-          let baseVersionId: string | null;
-          if (connected.phase === 'connected') {
-            try {
-              const head = await this.connection.originHead(noteId);
-              if (this.retired) return;
-              if (head?.lifecycle === 'archived') throw new ProtocolFailure('ORIGIN_CONFLICT', false);
-              baseVersionId = head?.sourceVersionId ?? null;
-              this.outbox.store.rememberHead(owner, noteId, baseVersionId);
-            } catch (error) {
-              if (!(error instanceof TransportFailure)) throw error;
-              this.connection.waitForReconnect();
-              if (this.retired) return;
-              const remembered = this.outbox.store.rememberedHead(owner, noteId);
-              if (!remembered && choice !== 'different') throw new Error('No saved Source version for this note. Reconnect before capturing.');
-              baseVersionId = remembered?.sourceVersionId ?? null;
-            }
-          } else {
-            const remembered = this.outbox.store.rememberedHead(owner, noteId);
-            if (!remembered && choice !== 'different') throw new Error('No saved Source version for this note. Reconnect before capturing.');
-            baseVersionId = remembered?.sourceVersionId ?? null;
-          }
+          const baseVersionId = await resolveCaptureBase({ connection: this.connection, store: this.outbox.store,
+            owner, noteId, newIdentity: choice === 'different', isCurrent: () => !this.retired });
+          if (baseVersionId === undefined) return;
           if (this.retired) return;
           if (this.file.path !== this.originalPath || this.app.vault.getAbstractFileByPath(this.originalPath) !== this.file) throw new Error('Note changed identity during approval. Reopen the preview.');
           const command = obsidianCommandSchema.parse({ protocolVersion: 1, operation: 'capture_selection', commandId: randomUUID(),

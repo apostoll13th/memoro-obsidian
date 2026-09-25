@@ -165,7 +165,7 @@ describe('durable outbox', () => {
   });
 });
 
-it('retains non-secret pairing and receipt-derived Source head after clearing a confirmed row for offline capture', async () => {
+it('retains non-secret pairing but requires a refreshed head after clearing a confirmed capture', async () => {
   const { root, store, cleanup } = storeFixture();
   const connection = await connect(async () => ({ status: 200, body: receipt }));
   const worker = new OutboxWorker(store, connection);
@@ -177,11 +177,13 @@ it('retains non-secret pairing and receipt-derived Source head after clearing a 
     worker.dispose(); connection.dispose();
     const reopened = new OutboxStore(root, command.origin.vaultId);
     expect(reopened.savedOwner()).toEqual(owner);
-    expect(reopened.rememberedHead(owner, command.origin.noteId)).toEqual({ sourceVersionId: receipt.sourceVersionId });
+    expect(reopened.rememberedHead(owner, command.origin.noteId)).toBeUndefined();
+    const refreshedHead = crypto.randomUUID();
+    reopened.rememberHead(owner, command.origin.noteId, refreshedHead);
     expect(reopened.exportJson()).not.toContain('a'.repeat(43));
     const disconnected = new ConnectionController({ request: vi.fn() }, { installationId: crypto.randomUUID(), vaultId: command.origin.vaultId });
     const offline = new OutboxWorker(reopened, disconnected);
-    const next = { ...command, commandId: crypto.randomUUID(), baseVersionId: receipt.sourceVersionId };
+    const next = { ...command, commandId: crypto.randomUUID(), baseVersionId: refreshedHead };
     offline.enqueue(next);
     expect(offline.message(reopened.list()[0]!)).toContain('Waiting for reconnection');
     expect(reopened.list()[0]?.sent).toBe(false);

@@ -365,3 +365,21 @@ receipt semantics/fixtures, capture head invalidation, outbox v4 migration with 
 and bounded reconciliation, plus new Memoro capture-reference baselines. Runtime changes
 and replacement immutable peer pins are still pending; do not claim candidate acceptance.
 No native test execution was authorized by this decision.
+
+
+## T177 plugin implementation (2026-09-25)
+
+Paired server implementation: Memoro 59cd7d0c5cad8d03621d4a1cfe36b3021ce5188e,
+schema 19 capture baselines. Capture acknowledgements now invalidate cached heads instead
+of treating excerpt receipt versions as observations. The capture dialog uses a tested
+base resolver: fetch the origin online, require reconnect offline without a trusted head,
+and ignore retired preview replies. Outbox v4 migrates v1–v3 with a private backup, retains
+all queue bodies/receipts, and clears unreliable head/digest caches. Legacy observation IDs
+prevent delayed old receipts from suppressing the required new repair observation.
+
+Fast npm run check: 60 tests / 9 files, typecheck/lint/build and existing pin checks passed.
+Red regressions reproduced poisoned capture heads and v3 evidence retention; confirmed
+reconciliation runs once after migration and not on an unchanged v4 restart. That test now
+reopens FollowStore, rather than accidentally relying on a disposed owner. No apps launched.
+Immutable paired pins will be refreshed in a following metadata commit; native paired,
+upgrade/downgrade and final candidate acceptance remain pending. No public release or push.
