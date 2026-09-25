@@ -1,3 +1,5 @@
+import type { FollowStore } from './follow-store';
+import { retireReplacedNote } from './retire-replaced-note';
 import { Modal, Notice, Setting, type App, type TFile } from 'obsidian';
 import { randomUUID } from 'node:crypto';
 import { obsidianCommandSchema } from './protocol-v1';
@@ -11,7 +13,7 @@ export class CaptureModal extends Modal {
   private busy = false;
   constructor(app: App, private readonly file: TFile, private readonly originalPath: string,
     private readonly preview: ReturnType<typeof selectionPreview>, private readonly connection: ConnectionController,
-    private readonly registry: NoteRegistry, private readonly outbox: OutboxWorker, private readonly vaultId: string, private readonly mode: 'learning' | 'source_only' = 'learning') { super(app); }
+    private readonly registry: NoteRegistry, private readonly outbox: OutboxWorker, private readonly vaultId: string, private readonly follows: FollowStore, private readonly mode: 'learning' | 'source_only' = 'learning') { super(app); }
   onOpen(): void {
     this.setTitle(this.mode === 'source_only' ? 'Save selection as source only' : 'Send selection to Memoro');
     const destination = this.outbox.store.savedOwner();
@@ -22,7 +24,7 @@ export class CaptureModal extends Modal {
     let choice: 'same' | 'different' | '' = existing?.confirmed ? 'same' : existing ? '' : 'different';
     let enrolledId: string | undefined;
     if (existing && !existing.confirmed) {
-      new Setting(this.contentEl).setName('This is the previously linked note').setDesc('Choose explicitly after a restart. Paths alone do not prove identity.')
+      new Setting(this.contentEl).setName('This is the previously linked note').setDesc('Choose explicitly after a restart. Different note stops the old follow enrollment first; resolve old queued work before replacing its identity.')
         .addDropdown(dropdown => dropdown.addOption('', 'Choose note identity…').addOption('same', 'Same linked note')
           .addOption('different', 'Enroll as a different note').setValue('').onChange(value => { choice = value === 'same' || value === 'different' ? value : ''; }));
     }
@@ -44,6 +46,20 @@ export class CaptureModal extends Modal {
           if (connected.phase === 'connected' && (connected.connectionId !== owner.connectionId || connected.workspaceEpoch !== owner.workspaceEpoch)) throw new Error('Saved workspace binding is unavailable. Reload and reconnect.');
           if (choice === '') throw new Error('Choose whether this is the same linked note or a different note.');
           if (!enrolledId && this.registry.lookup(this.originalPath)?.noteId !== existing?.noteId) throw new Error('Note identity changed in another capture preview. Reopen this preview.');
+          if (!enrolledId && existing && choice === 'different') {
+            await retireReplacedNote(existing.noteId, this.follows, this.outbox.store, this.connection);
+            if (this.retired) return;
+            const currentOwner = this.connection.state;
+            if (currentOwner.phase !== 'connected' || currentOwner.connectionId !== owner.connectionId
+              || currentOwner.workspaceEpoch !== owner.workspaceEpoch) {
+              throw new Error('Destination changed while stopping the old follow. Reopen the preview.');
+            }
+            if (this.registry.lookup(this.originalPath)?.noteId !== existing.noteId
+              || this.file.path !== this.originalPath
+              || this.app.vault.getAbstractFileByPath(this.originalPath) !== this.file) {
+              throw new Error('Note changed during approval. Reopen the capture preview.');
+            }
+          }
           const noteId = enrolledId ??= this.registry.enroll(this.originalPath, choice === 'same');
           let baseVersionId: string | null;
           if (connected.phase === 'connected') {

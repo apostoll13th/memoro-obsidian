@@ -318,3 +318,16 @@ rather than pretending revocation succeeded.
 Fast check: 50 tests/7 files, typecheck/lint/build pass. Controller/modal tests cover grant
 prefill and re-pair requests, cancel, double approval, retired modal and stale connection.
 Native pairing/confirmation UI acceptance remains pending.
+
+
+## T184 enrollment replacement portion implemented (2026-09-25)
+
+Enroll as a different note now durably unfollows the old enrollment before assigning a
+new local note ID. Sent/unsent unresolved note deliveries and pending conflicting consent
+operations block replacement; another connection/epoch cannot retire the old owner.
+Lost unfollow responses reuse the same pending command after restart. Closing the preview
+or changing file/connection ownership cannot proceed to identity replacement on a late
+result. Saved Memoro material remains; successful unfollow frees the old enrollment slot.
+
+Fast check: 52/7 plus typecheck/lint/build. Explicit moved/renamed-vault recovery remains
+open; T184 is not complete. No native vault or modal test was launched.

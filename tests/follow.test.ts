@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
+import { retireReplacedNote } from '../src/retire-replaced-note';
 import { FollowStore } from '../src/follow-store';
 import { OutboxStore } from '../src/outbox';
 import { OutboxWorker } from '../src/outbox-worker';
@@ -224,4 +225,39 @@ it('retains dirty observations through BUSY and resumes them without another vau
     expect(f.store.list()).toHaveLength(0);
     expect(f.follows.list()[0]?.enrollment.lifecycle).toBe('active');
   } finally { observer.dispose(); worker.dispose(); connection.dispose(); clock.mockRestore(); vi.useRealTimers(); }
+});
+
+
+it('retires an old enrollment before identity replacement and replays a lost unfollow result', async () => {
+  const f = fixture();
+  const changeEnrollment = vi.fn()
+    .mockRejectedValueOnce(new Error('lost response'))
+    .mockResolvedValueOnce({ ...f.enrollment, lifecycle: 'revoked', revision: 2 });
+  const connection = { state: { phase: 'connected', connectionId: f.connectionId, workspaceEpoch: f.workspaceEpoch },
+    changeEnrollment } as unknown as ConnectionController;
+  await expect(retireReplacedNote(f.noteId, f.follows, f.store, connection)).rejects.toThrow('lost response');
+  expect(f.follows.list()).toHaveLength(1);
+  expect(f.follows.pending()).toHaveLength(1);
+  const restarted = new FollowStore(f.directory, f.vaultId);
+  await retireReplacedNote(f.noteId, restarted, f.store, connection);
+  expect(changeEnrollment.mock.calls[1]?.[0]).toEqual(changeEnrollment.mock.calls[0]?.[0]);
+  expect(changeEnrollment.mock.calls[0]?.[0]).toMatchObject({ operation: 'unfollow', enrollmentId: f.enrollment.id });
+  expect(restarted.list()).toHaveLength(0);
+  expect(restarted.pending()).toHaveLength(0);
+});
+
+it('refuses replacing a note while uncertain delivery or a different workspace owns its enrollment', async () => {
+  const f = fixture();
+  const changeEnrollment = vi.fn();
+  const connection = { state: { phase: 'connected', connectionId: f.connectionId, workspaceEpoch: f.workspaceEpoch },
+    changeEnrollment } as unknown as ConnectionController;
+  f.store.enqueueObservation(f.observation); f.store.markSent(f.observation.commandId);
+  await expect(retireReplacedNote(f.noteId, f.follows, f.store, connection)).rejects.toThrow('old queued work');
+  expect(changeEnrollment).not.toHaveBeenCalled();
+  expect(f.store.list()[0]?.sent).toBe(true);
+  const empty = new OutboxStore(f.directory, randomUUID());
+  const other = { state: { phase: 'connected', connectionId: randomUUID(), workspaceEpoch: f.workspaceEpoch },
+    changeEnrollment } as unknown as ConnectionController;
+  await expect(retireReplacedNote(f.noteId, f.follows, empty, other)).rejects.toThrow('original workspace');
+  expect(f.follows.list()).toHaveLength(1);
 });

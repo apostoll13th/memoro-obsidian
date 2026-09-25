@@ -111,9 +111,9 @@ export default class MemoroPlugin extends Plugin {
     this.registerEvent(this.app.vault.on('delete', file => this.registry?.forgetLiveIdentity(file.path)));
     const previewCapture = (editor: Editor, view: MarkdownView | MarkdownFileInfo, mode: 'learning' | 'source_only') => {
       try {
-        if (!view.file || !this.connection || !this.registry || !this.outbox || !this.device) throw new Error('Open a Markdown note and connect to Memoro first.');
+        if (!view.file || !this.connection || !this.registry || !this.outbox || !this.device || !this.follows) throw new Error('Open a Markdown note and connect to Memoro first.');
         const preview = selectionPreview(editor.getValue(), editor.posToOffset(editor.getCursor('from')), editor.posToOffset(editor.getCursor('to')));
-        this.showModal(new CaptureModal(this.app, view.file, view.file.path, preview, this.connection, this.registry, this.outbox, this.device.vaultId, mode));
+        this.showModal(new CaptureModal(this.app, view.file, view.file.path, preview, this.connection, this.registry, this.outbox, this.device.vaultId, this.follows, mode));
       } catch (error) { new Notice(error instanceof Error ? error.message : 'Cannot preview this selection.'); }
     };
     this.addCommand({ id: 'capture-selection', name: 'Send selection to Memoro', editorCallback: (editor, view) => previewCapture(editor, view, 'learning') });
