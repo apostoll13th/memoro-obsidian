@@ -390,3 +390,14 @@ PROTOCOL_PIN and RELEASE_PAIR now identify these implementations; byte-for-byte 
 verification covers protocol and enrollment schemas/fixtures. Protocol v1 files and receipt
 meaning are unchanged. This supersedes the old pair for future candidate builds without
 relabeling historical native evidence. No new install archive or native acceptance claimed.
+
+
+## T194 CI upstream verification (2026-09-25)
+
+CI now separates local checks from immutable upstream verification. Trusted push/manual
+runs require MEMORO_READ_TOKEN (upstream Contents read-only), fetch the pinned Memoro
+commit and compare all vendored schema/fixture bytes before packaging. PRs never receive
+that token or produce a verified candidate. Missing access/commit is a failure, not a
+skipped success. See CI_PRIVATE_UPSTREAM.md for configuration and evidence boundaries.
+Fast check: 62 tests / 10 files plus types/lint/build; actual local pinned Memoro schema
+and enrollment comparisons pass. Remote CI has not run and no apps were launched.

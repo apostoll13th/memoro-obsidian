@@ -1,19 +1,72 @@
 name: CI
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
       - run: npm ci
       - run: npm run check
+
+  upstream-candidate:
+    needs: check
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: plugin
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: plugin
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: plugin/package-lock.json
+      - name: Require private upstream access
+        env:
+          MEMORO_READ_TOKEN: ${{ secrets.MEMORO_READ_TOKEN }}
+        run: |
+          if [ -z "$MEMORO_READ_TOKEN" ]; then
+            echo '::error::Configure MEMORO_READ_TOKEN with read-only Contents access to apostoll13th/memoro; upstream verification cannot be skipped.'
+            exit 1
+          fi
+      - name: Read immutable upstream pin
+        id: pin
+        run: |
+          node --input-type=module <<'JS'
+          import { readFileSync, appendFileSync } from 'node:fs';
+          import assert from 'node:assert/strict';
+          const pin = JSON.parse(readFileSync('docs/PROTOCOL_PIN.json', 'utf8'));
+          assert.match(pin.memoroBaseCommit, /^[a-f0-9]{40}$/);
+          appendFileSync(process.env.GITHUB_OUTPUT, `sha=${pin.memoroBaseCommit}\n`);
+          JS
+      - uses: actions/checkout@v4
+        with:
+          repository: apostoll13th/memoro
+          ref: ${{ steps.pin.outputs.sha }}
+          token: ${{ secrets.MEMORO_READ_TOKEN }}
+          path: memoro
+          fetch-depth: 0
+          persist-credentials: false
+      - run: node scripts/check-protocol-pin.mjs ../memoro --require-upstream
+      - run: npm ci
       - run: npm run package:candidate
       - uses: actions/upload-artifact@v4
         with:
           name: memoro-sync-private-candidate
-          path: dist/memoro-sync-*-candidate/
+          path: plugin/dist/memoro-sync-*-candidate/
           if-no-files-found: error

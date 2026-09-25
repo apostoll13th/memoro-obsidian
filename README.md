@@ -18,7 +18,8 @@ See [private installation/privacy/recovery](docs/INSTALL_PRIVATE.md),
 validation. From a clean committed checkout, `npm run package:candidate` builds a fixed-time
 ZIP, matching loose assets, candidate metadata and SHA256SUMS under `dist/` (Node >=24 and
 Python 3 required for packaging). Repeating with the same commit/toolchain produces the same
-archive. CI builds private candidates only; it never launches apps or publishes a release.
+archive. [Private CI upstream setup](docs/CI_PRIVATE_UPSTREAM.md) is required for
+upstream-verified CI candidates; PR checks alone validate local hashes. CI builds private candidates only; it never launches apps or publishes a release.
 
 - Repository: https://github.com/apostoll13th/memoro-obsidian
 - Default branch: main. Working branch: feature/obsync.
