@@ -1,5 +1,29 @@
 # Implementation handoff
 
+## Approved stabilization handoff (2026-09-25)
+
+The canonical owner-approved plan and acceptance criteria live in Memoro
+[TASK_GRAPH.md](../../memoro/knifefish/docs/04-planning/TASK_GRAPH.md#product-stabilization--owner-approved-plan-2026-09-25)
+(local sibling checkout), also available in the private
+[Memoro repository](https://github.com/apostoll13th/memoro/blob/feature/obsync/docs/04-planning/TASK_GRAPH.md#product-stabilization--owner-approved-plan-2026-09-25)
+once the planning changes are pushed. Do not duplicate acceptance criteria here.
+
+- T177 is paired work: capture receipt meaning, acknowledged note head and next base
+  must agree between server and plugin. ADR/protocol compatibility review precedes
+  edits; frozen v1 fixtures stay immutable; update pins against committed peers.
+- First-wave T185 → T181: version device state before persisting delivery evidence;
+  bound acknowledged observations and pace restart reconciliation against API limits.
+- T182: truthful connection state; T183: explicit pairing scopes and disconnect;
+  T184: moved-vault identity and orphan-enrollment recovery. All remain planned.
+- T147/T148/T151 final candidate acceptance follows M25–M28 fixes. Rebuild/pin changed
+  candidates; old evidence remains scoped to its original commits. Native/heavy runs
+  require an explicit milestone signal with bounded scenarios; this plan is not permission.
+- Owner selected private repository and manual installation. Public listing T152 is
+  deferred; no public license selection, tag or release is part of this work.
+
+Validation of this handoff: documentation links/whitespace only; no code or app tests.
+
+
 ## T149–T152 private release preparation (2026-09-20)
 
 Candidate version 0.2.0 is distinct from the immutable T140 0.1.0 archive. Packaging uses
@@ -8,8 +32,8 @@ and matching manifest/package/versions are required. CI produces a private artif
 fast checks; no apps, tags, GitHub releases or directory submissions are triggered.
 INSTALL_PRIVATE documents exact snapshot scope, optional property writes, loopback network,
 queue retention, disconnect/removal and support without collecting personal note content.
-The bundled Zod MIT notice is retained; the project remains private/UNLICENSED until the
-owner selects a distribution license. Main M23_M24_ACCEPTANCE.md is the T147/T148/T151
+The bundled Zod MIT notice is retained; the project remains private/UNLICENSED under the
+owner-selected private manual-install scope. Main M23_M24_ACCEPTANCE.md is the T147/T148/T151
 execution and learner checklist. Those evidence gates are pending, not automatically closed
 by a successful package build. Local packaging was verified twice with identical ZIP bytes and checksum/content validation.
 Final Main review keeps old reference pins visible in Updates after Source acceptance;
