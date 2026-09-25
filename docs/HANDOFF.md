@@ -345,3 +345,14 @@ Fast check: 55 tests/8 files plus typecheck/lint/build; identity tests cover unc
 bytes, copies, held leases, destination state, retired writers and interrupted recovery.
 T184 implementation is complete; native move/copy/relink and enrollment UI acceptance remain
 pending. No native apps were launched. See the canonical plan and ADR-0015 T184 amendment.
+
+
+## T177 protocol decision pending (2026-09-25)
+
+Memoro commit e9aa26b proposes ADR-0028 at
+../../memoro/knifefish/docs/adr/0028-capture-observation-boundary.md. Keep receipt version
+meaning and frozen v1 fixtures; distinguish capture-reference observation baselines on
+the server, invalidate cached capture heads, and migrate outbox to v4 with private backup
+and bounded legacy observation reconciliation. Owner approval is pending; no paired runtime
+change is implemented yet. Do not independently patch acknowledgement or update immutable
+pins as if this decision were already accepted. T178 proceeds independently in Memoro.
