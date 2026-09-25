@@ -356,3 +356,12 @@ the server, invalidate cached capture heads, and migrate outbox to v4 with priva
 and bounded legacy observation reconciliation. Owner approval is pending; no paired runtime
 change is implemented yet. Do not independently patch acknowledgement or update immutable
 pins as if this decision were already accepted. T178 proceeds independently in Memoro.
+
+## T177 decision accepted (2026-09-25)
+
+The owner explicitly accepted ADR-0028; Memoro records acceptance in e5f026c. This
+supersedes the pending gate above. Paired implementation is authorized: immutable v1
+receipt semantics/fixtures, capture head invalidation, outbox v4 migration with backup
+and bounded reconciliation, plus new Memoro capture-reference baselines. Runtime changes
+and replacement immutable peer pins are still pending; do not claim candidate acceptance.
+No native test execution was authorized by this decision.
