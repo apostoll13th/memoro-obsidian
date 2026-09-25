@@ -1,11 +1,11 @@
 {
   "protocolVersion": 1,
-  "memoroBaseCommit": "ae5947f33ba91c5830dbf096f680ee346d23d5cd",
+  "memoroBaseCommit": "59cd7d0c5cad8d03621d4a1cfe36b3021ce5188e",
   "status": "pinned to immutable Memoro implementation commit",
   "schemaSha256": "910a41449d3b0e346b19180b1bc6258aaf8fb60fadaec835309125d47efe3681",
   "fixtureSha256": "2445fedf5eb4393456541e23180b5e2675e396e8def168af53ec94e0426ad1ec",
   "enrollmentExtension": {
-    "memoroCommit": "d5e56c58523e8d6f5ae525a826d57447841b296c",
+    "memoroCommit": "59cd7d0c5cad8d03621d4a1cfe36b3021ce5188e",
     "schemaSha256": "a2fe65d210230ff2f5156117911745ec7199c34dd1793adc0dbef8609b9580d4",
     "fixtureSha256": "a8d3de4719f802a6b0f0f53e5de8c7f5641be66c6f9815eb47fa85e0385e973b"
   }

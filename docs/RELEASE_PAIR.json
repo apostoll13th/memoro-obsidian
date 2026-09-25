@@ -1,6 +1,7 @@
 {
-  "memoroCommit": "52e59bc414b709f677b29a0fb30ceac6f193d7ce",
+  "memoroCommit": "59cd7d0c5cad8d03621d4a1cfe36b3021ce5188e",
   "memoroVersion": "0.1.0",
   "pluginVersion": "0.2.0",
-  "acceptance": "candidate only; T147 native/scale, T148 learner compatibility and T151 clean-vault rehearsal pending"
+  "acceptance": "T177 fast checks only: Memoro 667 tests and build; plugin 60 tests and build. Paired native, migration/downgrade, learner and clean-vault acceptance pending; final candidate rebuild follows remaining stabilization tasks.",
+  "pluginImplementationCommit": "4be78d35baf77a5b12740aebda9ad17cd61fb882"
 }

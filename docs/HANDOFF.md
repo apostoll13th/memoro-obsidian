@@ -383,3 +383,10 @@ reconciliation runs once after migration and not on an unchanged v4 restart. Tha
 reopens FollowStore, rather than accidentally relying on a disposed owner. No apps launched.
 Immutable paired pins will be refreshed in a following metadata commit; native paired,
 upgrade/downgrade and final candidate acceptance remain pending. No public release or push.
+
+
+T177 immutable pair: Memoro 59cd7d0c5cad8d03621d4a1cfe36b3021ce5188e and plugin 4be78d35baf77a5b12740aebda9ad17cd61fb882.
+PROTOCOL_PIN and RELEASE_PAIR now identify these implementations; byte-for-byte upstream
+verification covers protocol and enrollment schemas/fixtures. Protocol v1 files and receipt
+meaning are unchanged. This supersedes the old pair for future candidate builds without
+relabeling historical native evidence. No new install archive or native acceptance claimed.
