@@ -346,3 +346,41 @@ it('binds a newly known head before sending a dependent whose rejected predecess
     expect(sent).toEqual([{ ...next, baseVersionId: current }]);
   } finally { worker.dispose(); connection.dispose(); cleanup(); }
 });
+
+it.each(['timeout', 'transport', '5xx', 'invalid'])('does not discard a dependent first capture after %s', async failure => {
+  const { store, cleanup } = storeFixture();
+  store.enqueue({ ...command, baseVersionId: null });
+  store.enqueue({ ...command, commandId: crypto.randomUUID(), baseVersionId: null });
+  const connection = await connect(async () => {
+    if (failure === 'timeout') return new Promise(() => {});
+    if (failure === 'transport') throw new Error('net::ERR_FAILED');
+    if (failure === '5xx') return { status: 500, body: { code: 'INTERNAL', retryable: true, message: 'Failed' } };
+    return { status: 200, body: { invalid: true } };
+  });
+  const worker = new OutboxWorker(store, connection, []);
+  try {
+    await vi.waitFor(() => expect(worker.message(store.list()[0]!)).not.toMatch(/Sending|Queued/));
+    expect(store.list()[0]!.sent).toBe(true);
+    expect(() => worker.discardTracking(command.commandId)).toThrow('Resolve the first capture');
+    expect(store.list()).toHaveLength(2);
+  } finally { worker.dispose(); connection.dispose(); cleanup(); }
+});
+
+it('retires definitive rejection evidence on Retry even if the next POST is rejected again', async () => {
+  const { store, cleanup } = storeFixture();
+  store.enqueue({ ...command, baseVersionId: null });
+  store.enqueue({ ...command, commandId: crypto.randomUUID(), baseVersionId: null });
+  let posts = 0;
+  const connection = await connect(async (_url, method) => {
+    if (method === 'GET') return { status: 200, body: { kind: 'unknown', commandId: command.commandId, workspaceEpoch: command.workspaceEpoch } };
+    posts += 1;
+    return { status: 409, body: { code: 'BASE_VERSION_CONFLICT', retryable: false, message: 'Rejected' } };
+  });
+  const worker = new OutboxWorker(store, connection, []);
+  try {
+    await vi.waitFor(() => expect(worker.message(store.list()[0]!)).toContain('CONFLICT'));
+    worker.retry(command.commandId);
+    await vi.waitFor(() => expect(posts).toBe(2));
+    expect(() => worker.discardTracking(command.commandId)).toThrow('Resolve the first capture');
+  } finally { worker.dispose(); connection.dispose(); cleanup(); }
+});

@@ -481,3 +481,8 @@ Deferred P3-a: Obsidian net::ERR_* failures lacking a structured errno remain co
 unknown; classify only after native transport evidence. Deferred P3-b: follow permission
 prefill after explicit disconnect needs a separate lifecycle review; preserve explicit
 consent and do not silently restore observe grants. Neither is claimed fixed.
+
+Missing D1 coverage added: first POST watchdog, transport, 5xx and invalid response keep
+discard blocked; Retry retires proof even if a later POST is definitively rejected again.
+All 24 outbox tests pass (/tmp/r4-unknown-tests.log). These scenarios already passed the
+implementation; they are added coverage, not claimed pre-fix failures.
