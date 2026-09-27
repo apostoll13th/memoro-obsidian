@@ -1,7 +1,7 @@
 {
-  "memoroCommit": "3a8d1422be6dd70b0499b2a4b09bc982d1f986e9",
+  "memoroCommit": "bb6a55e1f604d499fd954a948b13cb921c448ec6",
   "memoroVersion": "0.1.0",
   "pluginVersion": "0.2.0",
-  "acceptance": "2026-09-27 final correction wave: Memoro typecheck/lint passed in aggregate; arch corrected and passed separately; 758 tests / 123 files and production build passed. Plugin full check: 76 tests / 10 files and build. Implemented; native pending. Private manual candidate only.",
-  "pluginImplementationCommit": "b392cfd8756a6926f4dd1e3dc87fa8b764d2f8f3"
+  "acceptance": "2026-09-27 repeat review: full Memoro check passed once (768 tests / 123 files, typecheck, lint, boundary and runtime-cycle checks); plugin full check passed once (87 tests / 10 files, types, lint, build). Implemented; native pending. Private manual candidate only.",
+  "pluginImplementationCommit": "35fd628425cc10f5427f41c7806ce11e42cac5f3"
 }

@@ -299,9 +299,10 @@ implemented before T181 is complete. Native/scale acceptance remains T147 by own
 
 ## T181 pacing implemented (2026-09-25)
 
-All connection requests share a monotonic rolling 100-per-minute admission budget, leaving
-headroom below Memoro's global 120/minute limit. BUSY/429 applies a shared one-minute
-cooldown. Outbox preserves the same sent command and resumes automatically without
+Authenticated requests share a monotonic rolling 100-per-minute admission budget, leaving
+headroom below Memoro's global 120/minute limit; info/pair bypass admission. The original
+one-minute BUSY/429 cooldown is superseded by the repeat-review correction below:
+consecutive BUSY responses back off 1/2/4/8/16/32/60 seconds with success reset. Outbox preserves the same sent command and resumes automatically without
 exhausting normal transport retry attempts; the observer retains dirty notes and schedules
 their continuation instead of treating overload as identity/consent failure. Retired
 responses cannot install a cooldown for a replacement connection.
@@ -486,3 +487,12 @@ Missing D1 coverage added: first POST watchdog, transport, 5xx and invalid respo
 discard blocked; Retry retires proof even if a later POST is definitively rejected again.
 All 24 outbox tests pass (/tmp/r4-unknown-tests.log). These scenarios already passed the
 implementation; they are added coverage, not claimed pre-fix failures.
+
+## Repeat-review final validation (2026-09-27)
+
+Full npm run check passed once: 87 tests / 10 files, types, lint, build
+(/tmp/r4-plugin-check.log). Memoro full check passed once: 768 tests / 123 files,
+types/lint and both architecture passes (/tmp/r4-main-check.log).
+Pair: Memoro bb6a55e; plugin implementation 35fd628. Final metadata commit and candidate
+record full immutable SHAs; upstream pins and archive checksums are verified separately.
+Implemented; native pending. Stop for owner review. No native/T190/T196, push or public release.
