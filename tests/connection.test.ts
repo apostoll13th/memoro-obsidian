@@ -244,7 +244,7 @@ it.each([503, 429])('paces temporary refusal and permits pairing (HTTP %s)', asy
     await controller.connect('http://127.0.0.1:4567', code);
     const failure = await controller.focusMemoro().catch(error => error as RequestDeferred);
     expect(failure).toMatchObject({ retryAfterMs: 1000 });
-    expect((failure as RequestDeferred).message).toMatch(/Retry in \d+ seconds/);
+    expect((failure as RequestDeferred).message).toMatch(/Retry in \d+ seconds?/);
     expect((failure as RequestDeferred).message).not.toContain('automatically');
     request.mockResolvedValueOnce(info).mockResolvedValueOnce(paired);
     expect(await controller.connect('http://127.0.0.1:4567', code)).toBe(true);
@@ -271,4 +271,22 @@ it('backs off repeated protocol BUSY up to a minute and resets after success', a
     request.mockResolvedValueOnce(info).mockResolvedValueOnce(paired);
     expect(await controller.connect('http://127.0.0.1:4567', code)).toBe(true);
   } finally { controller.dispose(); clock.mockRestore(); }
+});
+
+it.each(['unauthorized', 'transport', 'timeout'])('uses session-check feedback for %s', async failure => {
+  const request = vi.fn<HttpTransport['request']>().mockResolvedValueOnce(info).mockResolvedValueOnce(paired);
+  const controller = new ConnectionController({ request }, identity, 5);
+  try {
+    await controller.connect('http://127.0.0.1:4567', code);
+    controller.waitForReconnect();
+    if (failure === 'unauthorized') request.mockResolvedValueOnce({ status: 401, body: {} });
+    else if (failure === 'transport') request.mockRejectedValueOnce(new Error('offline'));
+    else request.mockReturnValueOnce(new Promise(() => {}));
+    expect(await controller.reconnect()).toBe(false);
+    expect(controller.state.message).toContain(failure === 'unauthorized' ? 'Pair again' : 'Memoro is unavailable');
+    expect(controller.state.message).not.toContain('may have succeeded');
+  } finally { controller.dispose(); }
+});
+it('uses singular retry wording for one second', () => {
+  expect(new RequestDeferred(1000).message).toContain('1 second.');
 });

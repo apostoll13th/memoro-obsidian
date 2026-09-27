@@ -51,7 +51,10 @@ export class ConnectionController {
       return true;
     } catch (error) {
       if (this.owns(generation)) this.publish({ ...this.value, phase: 'error',
-        message: error instanceof Error ? error.message : 'Reconnect failed. Retry when Memoro is available.' });
+        message: error instanceof ProtocolFailure && error.code === 'UNAUTHORIZED'
+          ? 'Authorization expired or was revoked. Pair again to resume delivery.'
+          : error instanceof TransportFailure ? 'Memoro is unavailable. Retry the saved session when it is running.'
+            : error instanceof Error ? error.message : 'Reconnect failed. Retry when Memoro is available.' });
       return false;
     }
   }
@@ -293,7 +296,8 @@ export class TransportFailure extends Error {
 export class RequestDeferred extends ProtocolFailure {
   constructor(readonly retryAfterMs: number) {
     super('BUSY', true);
-    this.message = `Memoro is busy. Retry in ${Math.ceil(retryAfterMs / 1000)} seconds.`;
+    const seconds = Math.ceil(retryAfterMs / 1000);
+    this.message = `Memoro is busy. Retry in ${seconds} ${seconds === 1 ? 'second' : 'seconds'}.`;
   }
 }
 

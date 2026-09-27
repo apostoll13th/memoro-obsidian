@@ -207,7 +207,7 @@ function renderConnection(container: HTMLElement, plugin: MemoroPlugin): () => v
   const connection = plugin.connection; const device = plugin.device;
   if (!connection || !device) { container.createEl('p', { text: 'Memoro is unavailable on this device.' }); return () => undefined; }
   container.createEl('p', { text: 'Linux only. Enable Obsidian integration in Memoro and create a one-use pairing code.' });
-  container.createEl('p', { text: 'Reconnect after restarting either app. Tokens remain in session memory; no credentials are saved in your vault.' });
+  container.createEl('p', { text: 'After a temporary network failure, reconnect the saved session. After restarting the plugin or an authorization failure, pair again. Tokens remain in session memory; no credentials are saved in your vault.' });
   let endpoint = device.endpoint; let code = '';
   let allowObserve = preferredObserveGrant(connection.state, plugin.outbox?.store.savedOwner() ?? null);
   new Setting(container).setName('Allow following individually approved notes').setDesc('Also enable whole-note permission in Memoro. Changing grants replaces the connection; resolve all queued work first.').addToggle(toggle => toggle.setValue(allowObserve).onChange(value => { allowObserve = value; }));

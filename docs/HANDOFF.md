@@ -471,3 +471,13 @@ P3 BUSY pacing: red/green connection regression verifies progression, cap, admis
 during cooldown, reset after success and pairing bypass. /tmp/r4-busy-{red,green}.log.
 Implemented; native pending. HTTP 429 remains defensive compatibility, with the same
 backoff; no protocol change.
+
+P3 session feedback: reconnect 401 explicitly requests pairing; failed read-only session
+checks say Memoro is unavailable, without implying a write may have committed. Singular
+second and settings guidance corrected. Four red cases, 25 connection tests green
+(/tmp/r4-text-{red,green}.log). Implemented; native pending.
+
+Deferred P3-a: Obsidian net::ERR_* failures lacking a structured errno remain conservatively
+unknown; classify only after native transport evidence. Deferred P3-b: follow permission
+prefill after explicit disconnect needs a separate lifecycle review; preserve explicit
+consent and do not silently restore observe grants. Neither is claimed fixed.
