@@ -117,6 +117,7 @@ export class OutboxWorker {
       if (this.disposed) return;
       if (firstDelivery && error instanceof ProtocolFailure && error.receivedResponse && !error.retryable) {
         this.rejected.add(id); this.messages.set(id, error.message); this.paused.add(id);
+        return;
       }
       if (error instanceof RequestDeferred) {
         this.messages.set(id, error.message);

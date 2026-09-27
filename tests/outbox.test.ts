@@ -310,3 +310,20 @@ it('removes a definitively rejected first capture and resolves its dependent aga
     expect(store.list()[0]!.command.baseVersionId).toBe(current);
   } finally { worker.dispose(); connection.dispose(); cleanup(); }
 });
+
+it('keeps a definitive 401 rejection visible while the dependent waits offline', async () => {
+  const { store, cleanup } = storeFixture();
+  store.enqueue({ ...command, baseVersionId: null });
+  store.enqueue({ ...command, commandId: crypto.randomUUID(), baseVersionId: null });
+  const connection = await connect(async () => ({ status: 401, body: {} }));
+  const worker = new OutboxWorker(store, connection, []);
+  try {
+    await vi.waitFor(() => expect(connection.state.phase).toBe('error'));
+    expect(worker.message(store.list()[1]!)).toContain('UNAUTHORIZED');
+    worker.discardTracking(command.commandId);
+    expect(store.list()).toHaveLength(1);
+    expect(store.list()[0]!.sent).toBe(false);
+    expect(store.rememberedHead(command, command.origin.noteId)).toBeUndefined();
+    expect(worker.message(store.list()[0]!)).toContain('Waiting for reconnection');
+  } finally { worker.dispose(); connection.dispose(); cleanup(); }
+});

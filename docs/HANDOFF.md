@@ -450,3 +450,8 @@ queue admission. Ordinary BUSY yields a one-second request-local delay; only HTT
 a shared 60-second cooldown. Info/pairing bypass the local admission budget. Durable queue
 and observation owners still resume their own saved work. Two red regressions; 51 focused
 connection/follow/outbox tests pass (/tmp/r3-budget-client-{red,green}.log).
+
+D1 final check: a definitive first-delivery 401 retains its rejection message even while
+connection state degrades; explicit discard leaves the dependent unsent and awaiting
+re-pairing/head lookup. Regression red then 18 outbox tests green
+(/tmp/r3-rejection-message-{red,green}.log). Unknown outcomes still cannot use this path.
