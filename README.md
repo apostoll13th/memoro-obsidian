@@ -64,10 +64,12 @@ is stored outside the vault in the plugin's Linux device state directory (0700,
 files 0600). No access tokens are persisted. A full queue rejects new operations
 before claiming they are queued; clear confirmed captures or export/discard explicitly.
 Confirmed whole-note observations retire automatically after durable delivery evidence is
-saved. Unchanged confirmed notes do not resubmit after restart. Request-budget waits resume
-automatically; they do not cancel sent commands or revoke follow permission.
+saved. Unchanged confirmed notes do not resubmit after restart. A budget refusal before
+queue admission asks you to retry; only already queued work and approved observations
+have automatic retry owners. Waiting does not cancel sent commands or revoke permission.
 
-After restarting either app, an authorization failure or transport loss, pair again.
+After restarting either app or an authorization failure, pair again. After transport loss,
+use Reconnect saved session (or Retry in the queue); the session token remains in memory.
 The status bar leaves Connected immediately; saved commands remain in the delivery queue. Matching connection/workspace identities
 can recover pending receipts and replay the original command. An operation from a
 previous workspace/connection is never silently retargeted. **Cancel unsent** is
