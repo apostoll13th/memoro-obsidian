@@ -1,7 +1,7 @@
 {
-  "memoroCommit": "59cd7d0c5cad8d03621d4a1cfe36b3021ce5188e",
+  "memoroCommit": "163af067c45f144e2c567a6c1f54972ecea53e5e",
   "memoroVersion": "0.1.0",
   "pluginVersion": "0.2.0",
-  "acceptance": "T177 fast checks only: Memoro 667 tests and build; plugin 60 tests and build. Paired native, migration/downgrade, learner and clean-vault acceptance pending; final candidate rebuild follows remaining stabilization tasks.",
-  "pluginImplementationCommit": "4be78d35baf77a5b12740aebda9ad17cd61fb882"
+  "acceptance": "ADR-0028 amendment: Memoro 728 tests / 122 files and production build; plugin 69 tests / 10 files and build. Native paired, migration/downgrade, learner and clean-vault acceptance pending. Private manual candidate only.",
+  "pluginImplementationCommit": "a7a78061e9cd89dd84b77f917ff035f3edd8d69f"
 }
