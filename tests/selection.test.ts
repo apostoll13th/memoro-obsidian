@@ -39,3 +39,13 @@ it('retains device note identity across explicit reuse and file/folder rename wi
     reopened.close(); expect(() => reopened.enroll('Moved/B.md', true)).toThrow('reload');
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+it('retains raw Markdown context, including formatting, links and embeds', () => {
+  const text = '# Title\r\n**before** [quote](https://example.test) _after_ ![[image.png]]';
+  const start = text.indexOf('quote');
+  const preview = selectionPreview(text, start, start + 5);
+  expect(preview.snapshot).toBe(text);
+  expect(preview.selection.exact).toBe('quote');
+  expect(Array.from(preview.snapshot).slice(0, preview.selection.start).join('')).toContain('**before** [');
+  expect(Array.from(preview.snapshot).slice(preview.selection.end).join('')).toContain('](https://example.test)');
+});

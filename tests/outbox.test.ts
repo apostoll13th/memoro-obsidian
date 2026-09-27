@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import * as deviceState from '../src/device-state';
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { describe, expect, it, vi } from 'vitest';
@@ -165,7 +165,7 @@ describe('durable outbox', () => {
   });
 });
 
-it('retains non-secret pairing but requires a refreshed head after clearing a confirmed capture', async () => {
+it('retains the initial head for offline capture after clearing a confirmed capture', async () => {
   const { root, store, cleanup } = storeFixture();
   const connection = await connect(async () => ({ status: 200, body: receipt }));
   const worker = new OutboxWorker(store, connection);
@@ -177,7 +177,7 @@ it('retains non-secret pairing but requires a refreshed head after clearing a co
     worker.dispose(); connection.dispose();
     const reopened = new OutboxStore(root, command.origin.vaultId);
     expect(reopened.savedOwner()).toEqual(owner);
-    expect(reopened.rememberedHead(owner, command.origin.noteId)).toBeUndefined();
+    expect(reopened.rememberedHead(owner, command.origin.noteId)).toEqual({ sourceVersionId: receipt.sourceVersionId });
     const refreshedHead = crypto.randomUUID();
     reopened.rememberHead(owner, command.origin.noteId, refreshedHead);
     expect(reopened.exportJson()).not.toContain('a'.repeat(43));
@@ -231,4 +231,58 @@ it('distinguishes refused first delivery from an unknown previous outcome', asyn
     expect(f.store.list()[0]?.command.commandId).toBe(command.commandId);
     expect(f.store.list()[0]?.receipt).toBeNull();
   } finally { worker.dispose(); connection.dispose(); f.cleanup(); }
+});
+
+it.each([false, true])('delivers a new-note offline series with receipt-derived bases (lost response: %s)', async lost => {
+  const { root, store, cleanup } = storeFixture();
+  const first = { ...command, baseVersionId: null };
+  const second = { ...first, commandId: crypto.randomUUID() };
+  store.enqueue(first); store.enqueue(second);
+  if (lost) store.markSent(first.commandId);
+  store.close();
+  const posts: typeof command[] = [];
+  const connection = await connect(async (_url, method, body) => {
+    if (method === 'GET') return { status: 200, body: { kind: 'committed', receipt } };
+    const sent = obsidianCommandSchema.parse(body); posts.push(sent);
+    if (sent.commandId === first.commandId) expect(sent.baseVersionId).toBeNull();
+    else expect(sent.baseVersionId).toBe(receipt.sourceVersionId);
+    return { status: 200, body: { ...receipt, commandId: sent.commandId,
+      sourceVersionId: sent.commandId === first.commandId ? receipt.sourceVersionId : crypto.randomUUID() } };
+  });
+  const reopened = new OutboxStore(root, command.origin.vaultId);
+  const worker = new OutboxWorker(reopened, connection);
+  try {
+    await vi.waitFor(() => expect(reopened.list().every(entry => entry.receipt !== null)).toBe(true));
+    expect(posts).toHaveLength(lost ? 1 : 2);
+    const owner = reopened.savedOwner()!;
+    expect(reopened.rememberedHead(owner, command.origin.noteId)).toEqual({ sourceVersionId: receipt.sourceVersionId });
+    worker.enqueue({ ...second, commandId: crypto.randomUUID(), baseVersionId: receipt.sourceVersionId });
+    await vi.waitFor(() => expect(reopened.list()[2]!.receipt).not.toBeNull());
+    expect(reopened.rememberedHead(owner, command.origin.noteId)).toEqual({ sourceVersionId: receipt.sourceVersionId });
+  } finally { worker.dispose(); connection.dispose(); cleanup(); }
+});
+
+
+it('resolves legacy unsent dependencies against the authoritative head after old receipt replay', async () => {
+  const { root, cleanup } = storeFixture();
+  const second = { ...command, commandId: crypto.randomUUID(), baseVersionId: null };
+  const current = crypto.randomUUID();
+  writeFileSync(join(root, `outbox-${command.origin.vaultId}.json`), JSON.stringify({ version: 3, entries: [
+    { command: { ...command, baseVersionId: null }, sent: true, receipt: null },
+    { command: second, sent: false, receipt: null }], heads: [], delivered: [] }));
+  let reads = 0; let posts = 0;
+  const connection = await connect(async (url, method, body) => {
+    if (url.includes('/v1/origins/')) { reads++; return { status: 200, body: { sourceId: receipt.sourceId,
+      noteId: command.origin.noteId, sourceVersionId: current, lifecycle: 'active' } }; }
+    if (method === 'GET') return { status: 200, body: { kind: 'committed', receipt } };
+    posts++; expect(body).toEqual({ ...second, baseVersionId: current });
+    return { status: 200, body: { ...receipt, commandId: second.commandId } };
+  });
+  const store = new OutboxStore(root, command.origin.vaultId); const worker = new OutboxWorker(store, connection);
+  try {
+    await vi.waitFor(() => expect(store.list()[1]!.receipt).not.toBeNull());
+    expect(reads).toBe(1); expect(posts).toBe(1);
+    expect(store.list()[0]!.command.baseVersionId).toBeNull();
+    expect(store.rememberedHead(command, command.origin.noteId)).toEqual({ sourceVersionId: current });
+  } finally { worker.dispose(); connection.dispose(); cleanup(); }
 });

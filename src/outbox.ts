@@ -76,7 +76,7 @@ export class OutboxStore {
     const parsed = owner === null ? null : ownerSchema.parse(owner);
     if (JSON.stringify(parsed) !== JSON.stringify(this.owner)) this.save(this.value, parsed);
   }
-  rememberedHead(owner: OutboxOwner, noteId: string): { sourceVersionId: string | null } | undefined {
+  rememberedHead(owner: Pick<OutboxOwner, 'connectionId' | 'workspaceEpoch'>, noteId: string): { sourceVersionId: string | null } | undefined {
     const head = this.heads.find(item => item.noteId === noteId && item.connectionId === owner.connectionId && item.workspaceEpoch === owner.workspaceEpoch);
     return head ? { sourceVersionId: head.sourceVersionId } : undefined;
   }
@@ -94,7 +94,12 @@ export class OutboxStore {
     if (Buffer.byteLength(JSON.stringify(command)) > 2 * 1024 * 1024) throw new Error('Command exceeds the HTTP body limit');
     if (command.origin.vaultId !== this.vaultId) throw new Error('Outbox vault identity mismatch');
     if (this.value.some(entry => entry.command.commandId === command.commandId)) throw new Error('Command already queued');
-    this.save([...this.value, { command, sent: false, receipt: null }]);
+    // A newly approved null-base capture records known absence, unlike legacy cache loss.
+    const known = this.heads.some(head => sameNote(head, command));
+    const heads = command.operation === 'capture_selection' && command.baseVersionId === null && !known
+      ? this.updatedHeads({ connectionId: command.connectionId, workspaceEpoch: command.workspaceEpoch,
+        noteId: command.origin.noteId, sourceVersionId: null }) : this.heads;
+    this.save([...this.value, { command, sent: false, receipt: null }], this.owner, heads);
   }
   enqueueObservation(input: Extract<ObsidianCommand, { operation: 'observe_note' }>): void {
     const command = obsidianCommandSchema.parse(input);
@@ -110,26 +115,51 @@ export class OutboxStore {
     if (retained.length >= 100) throw new Error('Delivery queue is full (100 operations). Resolve or export pending work before following more changes.');
     this.save([...retained, { command, sent: false, receipt: null }]);
   }
+  waitingForFirstCapture(entry: OutboxEntry): boolean {
+    if (entry.sent || entry.command.operation !== 'capture_selection' || entry.command.baseVersionId !== null) return false;
+    const first = this.value.find(item => item.command.operation === 'capture_selection'
+      && item.command.baseVersionId === null && !item.receipt && sameCommandNote(item.command, entry.command));
+    return first !== undefined && first.command.commandId !== entry.command.commandId;
+  }
+  bindUnsentCaptureBase(commandId: string, sourceVersionId: string | null): OutboxEntry {
+    const entry = this.require(commandId);
+    if (entry.sent || entry.receipt || entry.command.operation !== 'capture_selection') throw new Error('Only an unsent capture can resolve its base.');
+    if (entry.command.baseVersionId !== null) return structuredClone(entry);
+    const command = obsidianCommandSchema.parse({ ...entry.command, baseVersionId: sourceVersionId });
+    const next = { ...entry, command };
+    const heads = this.updatedHeads({ connectionId: command.connectionId, workspaceEpoch: command.workspaceEpoch,
+      noteId: command.origin.noteId, sourceVersionId });
+    this.save(this.value.map(item => item.command.commandId === commandId ? next : item), this.owner, heads);
+    return structuredClone(next);
+  }
   markSent(commandId: string): void {
+    if (this.waitingForFirstCapture(this.require(commandId))) throw new Error('Waiting for the first capture receipt before sending this note.');
     this.update(commandId, entry => ({ ...entry, sent: true }));
   }
   acknowledge(commandId: string, receipt: Receipt): void {
     const entry = this.require(commandId);
     verifyReceipt(entry.command, receipt);
     const parsed = obsidianReceiptSchema.parse(receipt);
-    const entries = entry.command.operation === 'observe_note'
+    let entries = entry.command.operation === 'observe_note'
       ? this.value.filter(item => item.command.commandId !== commandId)
       : this.value.map(item => item.command.commandId === commandId ? { ...item, sent: true, receipt: parsed } : item);
     const delivered = entry.command.operation === 'observe_note' && !this.legacyObservationIds.includes(commandId)
       ? this.updatedDelivery(entry.command, parsed) : this.delivered;
     const note = { noteId: entry.command.origin.noteId,
       connectionId: entry.command.connectionId, workspaceEpoch: entry.command.workspaceEpoch };
-    // A capture receipt names its excerpt, including legacy replay. It cannot establish
-    // an observed head. Persist invalidation atomically with acknowledgement.
-    const heads = entry.command.operation === 'observe_note'
-      ? this.updatedHeads({ ...note, sourceVersionId: parsed.sourceVersionId })
-      : this.heads.filter(head => head.noteId !== note.noteId || head.connectionId !== note.connectionId
-        || head.workspaceEpoch !== note.workspaceEpoch);
+    const known = this.heads.find(head => sameNote(head, entry.command));
+    const initializes = entry.command.operation === 'capture_selection' && entry.command.baseVersionId === null
+      && known?.sourceVersionId === null;
+    const heads = entry.command.operation === 'observe_note' || initializes
+      ? this.updatedHeads({ ...note, sourceVersionId: parsed.sourceVersionId }) : this.heads;
+    if (entry.command.operation === 'capture_selection' && entry.command.baseVersionId === null) {
+      // A fresher authoritative head wins over replay of an old initial receipt.
+      const base = known?.sourceVersionId ?? (initializes ? parsed.sourceVersionId : undefined);
+      if (base !== undefined) entries = entries.map(item => !item.sent && !item.receipt
+        && item.command.operation === 'capture_selection' && item.command.baseVersionId === null
+        && sameCommandNote(item.command, entry.command)
+        ? { ...item, command: { ...item.command, baseVersionId: base } } : item);
+    }
     this.save(entries, this.owner, heads, delivered);
   }
 
@@ -143,7 +173,11 @@ export class OutboxStore {
     this.save(this.value.filter(item => item.command.commandId !== commandId));
   }
   discardTracking(commandId: string): void {
-    this.require(commandId);
+    const entry = this.require(commandId);
+    if (entry.sent && !entry.receipt && entry.command.baseVersionId === null
+      && this.value.some(item => this.waitingForFirstCapture(item) && sameCommandNote(item.command, entry.command))) {
+      throw new Error('Resolve the first capture or cancel its unsent dependents before discarding tracking.');
+    }
     this.save(this.value.filter(item => item.command.commandId !== commandId));
   }
   exportJson(): string { return JSON.stringify({ version: 4, entries: this.value, owner: this.owner, heads: this.heads, delivered: this.delivered, legacyObservationIds: this.legacyObservationIds }, null, 2); }
@@ -179,4 +213,11 @@ export function verifyReceipt(command: ObsidianCommand, receipt: Receipt): void 
 
 export function observationDigest(snapshot: string, origin: { pathHint: string; title: string; identityMode: string }): string {
   return createHash('sha256').update(JSON.stringify([snapshot, origin.pathHint, origin.title, origin.identityMode])).digest('hex');
+}
+
+function sameNote(head: { connectionId: string; workspaceEpoch: string; noteId: string }, command: ObsidianCommand): boolean {
+  return head.connectionId === command.connectionId && head.workspaceEpoch === command.workspaceEpoch && head.noteId === command.origin.noteId;
+}
+function sameCommandNote(left: ObsidianCommand, right: ObsidianCommand): boolean {
+  return sameNote({ ...left, noteId: left.origin.noteId }, right);
 }

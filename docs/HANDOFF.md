@@ -1,5 +1,26 @@
 # Implementation handoff
 
+## ADR-0028 amendment correction (2026-09-27)
+
+First capture acknowledgement establishes the initial cached head; later captures retain
+it. New-note offline captures depend on the first queued capture until its receipt arrives.
+Acknowledgement durably binds unsent dependents before first POST; sent bodies never change.
+Queue order and existing fields express the dependency, so v4 format and v3 migration remain
+unchanged. Cancelling an unsent predecessor promotes the next; uncertain sent predecessors
+cannot be discarded while dependents remain. Legacy receipt replay cannot repopulate cleared
+head evidence. A newer authoritative head survives old receipt replay. Migrated unsent
+null-base work with no trusted head queries the origin before first send; already sent
+bodies still use status/replay unchanged. The regression fails without this reconciliation
+(/tmp/adr28-plugin-legacy-red.log).
+
+Fast evidence: original implementation failed three regressions (head retention, offline
+capture after acknowledgement, new-note series). Final `npm run check`: 69 tests / 10 files,
+typecheck/lint/build pass. Additional tests cover persisted ordering, cancellation, lost
+response recovery through the worker, legacy replay, v3 migration and raw Markdown context.
+Logs: /tmp/adr28-plugin-red.log and /tmp/adr28-plugin-final-check.log. Frozen protocol/fixtures
+are unchanged. Updated committed pair/candidate metadata follows this implementation commit.
+No Electron/Obsidian/native/stress run; final paired acceptance remains pending.
+
 ## Approved stabilization handoff (2026-09-25)
 
 The canonical owner-approved plan and acceptance criteria live in Memoro

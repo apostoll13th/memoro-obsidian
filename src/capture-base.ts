@@ -1,7 +1,7 @@
 import { ProtocolFailure, TransportFailure, type ConnectionController } from './connection';
 import type { OutboxOwner, OutboxStore } from './outbox';
 
-/** A capture receipt is never an observed head; only a read or observation establishes it. */
+/** First-capture receipts establish the initial head; later captures preserve it. */
 export async function resolveCaptureBase(input: {
   connection: Pick<ConnectionController, 'state' | 'originHead' | 'waitForReconnect'>;
   store: OutboxStore;

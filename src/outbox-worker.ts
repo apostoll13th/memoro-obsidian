@@ -34,6 +34,7 @@ export class OutboxWorker {
   subscribe(listener: () => void): () => void { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
   message(entry: OutboxEntry): string {
     if (entry.receipt) return 'Saved in Memoro';
+    if (this.store.waitingForFirstCapture(entry)) return 'Waiting for the first capture receipt for this note';
     if (this.storageFailed) return 'Device storage failed. Reload the plugin before retrying.';
     const owner = this.store.savedOwner();
     if (this.connection.state.phase !== 'connected' && entry.command.workspaceEpoch === owner?.workspaceEpoch && entry.command.connectionId === owner.connectionId) return this.messages.get(entry.command.commandId) ?? (entry.sent
@@ -45,7 +46,7 @@ export class OutboxWorker {
   retry(id: string): void { this.paused.delete(id); this.attempts.delete(id); this.wake(); }
   wake(): void {
     if (this.disposed || this.storageFailed || this.running || this.timer || this.connection.state.phase !== 'connected') return;
-    const entry = this.store.list().find(item => !item.receipt && !this.paused.has(item.command.commandId) && this.matches(item) &&
+    const entry = this.store.list().find(item => !item.receipt && !this.store.waitingForFirstCapture(item) && !this.paused.has(item.command.commandId) && this.matches(item) &&
       (item.sent || (this.connection.state.capabilities?.includes(item.command.operation) &&
         (item.command.operation !== 'observe_note' || this.observationAdmission(item.command)))));
     if (!entry) { this.changed(); return; }
@@ -86,6 +87,15 @@ export class OutboxWorker {
       }
       if (entry.command.operation === 'observe_note' && !this.observationAdmission(entry.command)) {
         this.paused.add(id); this.messages.set(id, 'Observation paused: confirm note identity and follow permission.'); return;
+      }
+      // Migration-cleared evidence is not known absence. Resolve a legacy unsent
+      // null base against the server; never rewrite an uncertain already-sent body.
+      if (!entry.sent && entry.command.operation === 'capture_selection' && entry.command.baseVersionId === null
+        && !this.store.rememberedHead(entry.command, entry.command.origin.noteId)) {
+        const head = await this.connection.originHead(entry.command.origin.noteId);
+        if (this.disposed || !this.matches(entry)) return;
+        if (head?.lifecycle === 'archived') throw new ProtocolFailure('ORIGIN_CONFLICT', false);
+        entry = this.store.bindUnsentCaptureBase(id, head?.sourceVersionId ?? null);
       }
       // Durable uncertainty marker precedes every first POST, even a synchronous failure.
       this.store.markSent(id);
