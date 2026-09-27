@@ -455,3 +455,7 @@ D1 final check: a definitive first-delivery 401 retains its rejection message ev
 connection state degrades; explicit discard leaves the dependent unsent and awaiting
 re-pairing/head lookup. Regression red then 18 outbox tests green
 (/tmp/r3-rejection-message-{red,green}.log). Unknown outcomes still cannot use this path.
+
+## Final correction pair (2026-09-27)
+
+Owner steps 1–3 implemented; native pending. Final plugin check passes 76 tests / 10 files, typecheck, lint and build (/tmp/r3-p3-plugin-check.log). Memoro implementation is pinned to 3a8d142; plugin runtime to b392cfd. RELEASE_PAIR and PROTOCOL_PIN record immutable SHAs. Candidate metadata uses the subsequent metadata commit as pluginCommit. No native execution, public release or push performed. Wait for owner review.
