@@ -442,3 +442,11 @@ an authenticated read before restoring Connected. A current 401 retires the toke
 replaced-owner replies cannot erase newer credentials. Explicit disconnect, unload and new
 pairing still retire their old session intentionally. Three red regressions, 35 focused
 connection/outbox tests green (/tmp/r3-token-{red,green}.log). No token is persisted.
+
+## P2/T181 correction (2026-09-27)
+
+Implemented; native pending. Budget rejection asks Retry in N seconds without promising
+queue admission. Ordinary BUSY yields a one-second request-local delay; only HTTP 429 sets
+a shared 60-second cooldown. Info/pairing bypass the local admission budget. Durable queue
+and observation owners still resume their own saved work. Two red regressions; 51 focused
+connection/follow/outbox tests pass (/tmp/r3-budget-client-{red,green}.log).

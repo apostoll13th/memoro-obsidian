@@ -216,12 +216,15 @@ export class ConnectionController {
   private request(path: string, method: 'GET' | 'POST', body: unknown, token: string | undefined): Promise<unknown> {
     const generation = this.generation;
     const now = performance.now();
-    if (now < this.deferredUntil) return Promise.reject(new RequestDeferred(this.deferredUntil - now));
-    this.admittedRequests = this.admittedRequests.filter(at => at > now - 60_000);
-    if (this.admittedRequests.length >= 100) {
-      return Promise.reject(new RequestDeferred(Math.max(1, this.admittedRequests[0]! + 60_000 - now)));
+    const budgeted = path !== '/v1/info' && path !== '/v1/pair';
+    if (budgeted) {
+      if (now < this.deferredUntil) return Promise.reject(new RequestDeferred(this.deferredUntil - now));
+      this.admittedRequests = this.admittedRequests.filter(at => at > now - 60_000);
+      if (this.admittedRequests.length >= 100) {
+        return Promise.reject(new RequestDeferred(Math.max(1, this.admittedRequests[0]! + 60_000 - now)));
+      }
+      this.admittedRequests.push(now);
     }
-    this.admittedRequests.push(now);
     return new Promise((resolve, reject) => {
       let settled = false;
       const finish = () => { settled = true; clearTimeout(timer); this.cancellations.delete(cancel); };
@@ -250,8 +253,9 @@ export class ConnectionController {
           }
           const failure = obsidianErrorSchema.safeParse(response.body);
           if (response.status === 429 || (failure.success && failure.data.code === 'BUSY')) {
-            this.deferredUntil = performance.now() + 60_000;
-            reject(new RequestDeferred(60_000)); return;
+            const delay = response.status === 429 ? 60_000 : 1000;
+            if (response.status === 429) this.deferredUntil = performance.now() + delay;
+            reject(new RequestDeferred(delay)); return;
           }
           reject(failure.success ? new ProtocolFailure(failure.data.code,
             failure.data.retryable && ['BUSY', 'INTERNAL'].includes(failure.data.code), true)
@@ -286,7 +290,7 @@ export class TransportFailure extends Error {
 export class RequestDeferred extends ProtocolFailure {
   constructor(readonly retryAfterMs: number) {
     super('BUSY', true);
-    this.message = 'Waiting for the Memoro request budget; delivery will resume automatically.';
+    this.message = `Memoro is busy. Retry in ${Math.ceil(retryAfterMs / 1000)} seconds.`;
   }
 }
 

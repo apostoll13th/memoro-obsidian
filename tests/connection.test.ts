@@ -136,8 +136,8 @@ it('paces the 200 origin/delivery requests for 100 changed notes below the serve
       }));
     }
     expect(timestamps).toHaveLength(202);
-    for (const at of timestamps) {
-      expect(timestamps.filter(value => value > at - 60_000 && value <= at).length).toBeLessThanOrEqual(100);
+    for (const at of timestamps.slice(2)) {
+      expect(timestamps.slice(2).filter(value => value > at - 60_000 && value <= at).length).toBeLessThanOrEqual(100);
     }
     expect(connection.state.phase).toBe('connected');
   } finally { connection.dispose(); clock.mockRestore(); vi.useRealTimers(); }
@@ -233,5 +233,24 @@ it.each(['network', 'timeout', 'unauthorized'])('retains a resumable token after
       expect(controller.state.phase).toBe('connected');
       expect(request.mock.calls.filter(call => call[0].endsWith('/v1/pair'))).toHaveLength(1);
     }
+  } finally { controller.dispose(); }
+});
+
+it.each([503, 429])('separates ordinary BUSY from rate exhaustion and permits pairing (HTTP %s)', async status => {
+  const request = vi.fn<HttpTransport['request']>().mockResolvedValueOnce(info).mockResolvedValueOnce(paired)
+    .mockResolvedValueOnce({ status, body: { code: 'BUSY', message: 'Busy', retryable: true } });
+  const controller = new ConnectionController({ request }, identity);
+  try {
+    await controller.connect('http://127.0.0.1:4567', code);
+    const failure = await controller.focusMemoro().catch(error => error as RequestDeferred);
+    expect(failure).toMatchObject({ retryAfterMs: status === 429 ? 60_000 : 1000 });
+    expect((failure as RequestDeferred).message).toMatch(/Retry in \d+ seconds/);
+    expect((failure as RequestDeferred).message).not.toContain('automatically');
+    if (status === 503) {
+      request.mockResolvedValueOnce({ status: 200, body: {} });
+      await controller.focusMemoro();
+    }
+    request.mockResolvedValueOnce(info).mockResolvedValueOnce(paired);
+    expect(await controller.connect('http://127.0.0.1:4567', code)).toBe(true);
   } finally { controller.dispose(); }
 });
