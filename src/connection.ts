@@ -229,7 +229,7 @@ export class ConnectionController {
         if (response.status !== 200) {
           if (response.status === 401) {
             this.degrade(generation, 'Authorization expired or was revoked. Pair again to resume delivery.');
-            reject(new ProtocolFailure('UNAUTHORIZED', false)); return;
+            reject(new ProtocolFailure('UNAUTHORIZED', false, true)); return;
           }
           const failure = obsidianErrorSchema.safeParse(response.body);
           if (response.status === 429 || (failure.success && failure.data.code === 'BUSY')) {
@@ -237,7 +237,7 @@ export class ConnectionController {
             reject(new RequestDeferred(60_000)); return;
           }
           reject(failure.success ? new ProtocolFailure(failure.data.code,
-            failure.data.retryable && ['BUSY', 'INTERNAL'].includes(failure.data.code))
+            failure.data.retryable && ['BUSY', 'INTERNAL'].includes(failure.data.code), true)
             : new ProtocolFailure('INVALID_RESPONSE', false));
           return;
         }
@@ -257,7 +257,7 @@ export class ConnectionController {
 }
 
 export class ProtocolFailure extends Error {
-  constructor(readonly code: string, readonly retryable: boolean) { super(`Memoro: ${code}. Check connection or queued operation.`); }
+  constructor(readonly code: string, readonly retryable: boolean, readonly receivedResponse = false) { super(`Memoro: ${code}. Check connection or queued operation.`); }
 }
 
 export class TransportFailure extends Error {

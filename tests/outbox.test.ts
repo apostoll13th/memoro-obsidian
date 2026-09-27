@@ -286,3 +286,27 @@ it('resolves legacy unsent dependencies against the authoritative head after old
     expect(store.rememberedHead(command, command.origin.noteId)).toEqual({ sourceVersionId: current });
   } finally { worker.dispose(); connection.dispose(); cleanup(); }
 });
+
+it('removes a definitively rejected first capture and resolves its dependent against the server', async () => {
+  const { store, cleanup } = storeFixture();
+  const next = { ...command, commandId: crypto.randomUUID(), baseVersionId: null };
+  const current = crypto.randomUUID();
+  store.enqueue({ ...command, baseVersionId: null }); store.enqueue(next);
+  const connection = await connect(async (url, method, body) => {
+    if (url.includes('/v1/origins/')) return { status: 200, body: { noteId: command.origin.noteId,
+      sourceId: receipt.sourceId, sourceVersionId: current, lifecycle: 'active' } };
+    if (method === 'POST' && obsidianCommandSchema.parse(body).commandId === command.commandId)
+      return { status: 409, body: { code: 'BASE_VERSION_CONFLICT', retryable: false, message: 'Rejected' } };
+    expect(body).toEqual({ ...next, baseVersionId: current });
+    return { status: 200, body: { ...receipt, commandId: next.commandId } };
+  });
+  const worker = new OutboxWorker(store, connection, []);
+  try {
+    await vi.waitFor(() => expect(worker.message(store.list()[0]!)).toContain('CONFLICT'));
+    expect(worker.message(store.list()[1]!)).toContain(command.commandId);
+    expect(worker.message(store.list()[1]!)).toContain('CONFLICT');
+    worker.discardTracking(command.commandId);
+    await vi.waitFor(() => expect(store.list()[0]!.receipt).not.toBeNull());
+    expect(store.list()[0]!.command.baseVersionId).toBe(current);
+  } finally { worker.dispose(); connection.dispose(); cleanup(); }
+});

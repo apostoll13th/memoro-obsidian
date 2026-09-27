@@ -13,6 +13,7 @@ export class OutboxWorker {
   private disposed = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private readonly attempts = new Map<string, number>();
+  private readonly rejected = new Set<string>();
   private readonly paused = new Set<string>();
   private readonly messages = new Map<string, string>();
   private readonly listeners = new Set<() => void>();
@@ -34,7 +35,8 @@ export class OutboxWorker {
   subscribe(listener: () => void): () => void { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
   message(entry: OutboxEntry): string {
     if (entry.receipt) return 'Saved in Memoro';
-    if (this.store.waitingForFirstCapture(entry)) return 'Waiting for the first capture receipt for this note';
+    const blocker = this.store.blockingCapture(entry);
+    if (blocker) return `Waiting for capture ${blocker.command.commandId}: ${this.messages.get(blocker.command.commandId) ?? 'outcome not confirmed'}`;
     if (this.storageFailed) return 'Device storage failed. Reload the plugin before retrying.';
     const owner = this.store.savedOwner();
     if (this.connection.state.phase !== 'connected' && entry.command.workspaceEpoch === owner?.workspaceEpoch && entry.command.connectionId === owner.connectionId) return this.messages.get(entry.command.commandId) ?? (entry.sent
@@ -43,7 +45,11 @@ export class OutboxWorker {
     return this.messages.get(entry.command.commandId) ?? (entry.sent ? 'Outcome unknown — status check required' : 'Queued');
   }
   openResult(entry: OutboxEntry): Promise<void> { return this.connection.openResult(entry.command); }
-  retry(id: string): void { this.paused.delete(id); this.attempts.delete(id); this.wake(); }
+  discardTracking(id: string): void {
+    this.store.discardTracking(id, this.rejected.has(id));
+    this.rejected.delete(id); this.paused.delete(id); this.messages.delete(id); this.wake(); this.changed();
+  }
+  retry(id: string): void { this.rejected.delete(id); this.paused.delete(id); this.attempts.delete(id); this.wake(); }
   wake(): void {
     if (this.disposed || this.storageFailed || this.running || this.timer || this.connection.state.phase !== 'connected') return;
     const entry = this.store.list().find(item => !item.receipt && !this.store.waitingForFirstCapture(item) && !this.paused.has(item.command.commandId) && this.matches(item) &&
@@ -75,6 +81,7 @@ export class OutboxWorker {
   }
   private async run(entry: OutboxEntry): Promise<void> {
     const id = entry.command.commandId;
+    let firstDelivery = false;
     try {
       this.store.assertWritable();
       if (entry.sent) {
@@ -100,10 +107,14 @@ export class OutboxWorker {
       // Durable uncertainty marker precedes every first POST, even a synchronous failure.
       this.store.markSent(id);
       this.messages.set(id, 'Sending — result not yet confirmed'); this.changed();
+      firstDelivery = !entry.sent;
       const receipt = await this.connection.deliver(entry.command);
       if (!this.disposed) this.store.acknowledge(id, receipt);
     } catch (error) {
       if (this.disposed) return;
+      if (firstDelivery && error instanceof ProtocolFailure && error.receivedResponse && !error.retryable) {
+        this.rejected.add(id); this.messages.set(id, error.message); this.paused.add(id);
+      }
       if (error instanceof RequestDeferred) {
         this.messages.set(id, error.message);
         this.timer = setTimeout(() => { this.timer = undefined; this.wake(); }, error.retryAfterMs);

@@ -422,3 +422,14 @@ that token or produce a verified candidate. Missing access/commit is a failure, 
 skipped success. See CI_PRIVATE_UPSTREAM.md for configuration and evidence boundaries.
 Fast check: 62 tests / 10 files plus types/lint/build; actual local pinned Memoro schema
 and enrollment comparisons pass. Remote CI has not run and no apps were launched.
+
+## Owner follow-up 2026-09-27 — D1
+
+Implemented; native pending. A non-retryable validated HTTP rejection of the first POST
+allows explicit discard of the blocking capture. Dependent messages identify its command
+and error. Discard clears head evidence atomically; the next unsent capture queries the
+origin before first send. Unknown outcomes retain the guard. Rejection evidence is session
+local and is retired before retry: restart or an earlier uncertain delivery does not prove
+non-commit merely because a later status/authentication request failed. No v4 format change.
+Red: /tmp/r3-d1-red.log; green: outbox/boundary 24 tests (/tmp/r3-d1-green.log).
+Full check is deferred to the end of this group under the owner's execution budget.

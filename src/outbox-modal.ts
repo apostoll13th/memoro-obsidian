@@ -39,7 +39,7 @@ export class OutboxModal extends Modal {
         row.addButton(button => button.setButtonText('Retry same operation').onClick(() => action(() => this.worker.retry(id))));
         if (!entry.sent) row.addButton(button => button.setButtonText('Cancel unsent').onClick(() => action(() => this.worker.store.cancelUnsent(id))));
         else row.addButton(button => button.setButtonText('Discard local tracking…').onClick(() => {
-          this.showChild(new DiscardModal(this.app, () => action(() => this.worker.store.discardTracking(id))));
+          this.showChild(new DiscardModal(this.app, () => action(() => this.worker.discardTracking(id))));
         }));
       }
     }

@@ -115,11 +115,14 @@ export class OutboxStore {
     if (retained.length >= 100) throw new Error('Delivery queue is full (100 operations). Resolve or export pending work before following more changes.');
     this.save([...retained, { command, sent: false, receipt: null }]);
   }
-  waitingForFirstCapture(entry: OutboxEntry): boolean {
-    if (entry.sent || entry.command.operation !== 'capture_selection' || entry.command.baseVersionId !== null) return false;
+  blockingCapture(entry: OutboxEntry): OutboxEntry | undefined {
+    if (entry.sent || entry.command.operation !== 'capture_selection' || entry.command.baseVersionId !== null) return undefined;
     const first = this.value.find(item => item.command.operation === 'capture_selection'
       && item.command.baseVersionId === null && !item.receipt && sameCommandNote(item.command, entry.command));
-    return first !== undefined && first.command.commandId !== entry.command.commandId;
+    return first?.command.commandId !== entry.command.commandId ? first : undefined;
+  }
+  waitingForFirstCapture(entry: OutboxEntry): boolean {
+    return this.blockingCapture(entry) !== undefined;
   }
   bindUnsentCaptureBase(commandId: string, sourceVersionId: string | null): OutboxEntry {
     const entry = this.require(commandId);
@@ -172,13 +175,14 @@ export class OutboxStore {
     if (!this.require(commandId).receipt) throw new Error('A matching receipt is required');
     this.save(this.value.filter(item => item.command.commandId !== commandId));
   }
-  discardTracking(commandId: string): void {
+  discardTracking(commandId: string, definitivelyRejected = false): void {
     const entry = this.require(commandId);
-    if (entry.sent && !entry.receipt && entry.command.baseVersionId === null
+    if (!definitivelyRejected && entry.sent && !entry.receipt && entry.command.baseVersionId === null
       && this.value.some(item => this.waitingForFirstCapture(item) && sameCommandNote(item.command, entry.command))) {
       throw new Error('Resolve the first capture or cancel its unsent dependents before discarding tracking.');
     }
-    this.save(this.value.filter(item => item.command.commandId !== commandId));
+    const heads = definitivelyRejected ? this.heads.filter(head => !sameNote(head, entry.command)) : this.heads;
+    this.save(this.value.filter(item => item.command.commandId !== commandId), this.owner, heads);
   }
   exportJson(): string { return JSON.stringify({ version: 4, entries: this.value, owner: this.owner, heads: this.heads, delivered: this.delivered, legacyObservationIds: this.legacyObservationIds }, null, 2); }
   private require(id: string): OutboxEntry {
