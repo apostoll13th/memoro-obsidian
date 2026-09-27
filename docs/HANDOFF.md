@@ -459,3 +459,10 @@ re-pairing/head lookup. Regression red then 18 outbox tests green
 ## Final correction pair (2026-09-27)
 
 Owner steps 1–3 implemented; native pending. Final plugin check passes 76 tests / 10 files, typecheck, lint and build (/tmp/r3-p3-plugin-check.log). Memoro implementation is pinned to 3a8d142; plugin runtime to b392cfd. RELEASE_PAIR and PROTOCOL_PIN record immutable SHAs. Candidate metadata uses the subsequent metadata commit as pluginCommit. No native execution, public release or push performed. Wait for owner review.
+
+## Repeat review 2026-09-27
+
+P3 dependent head race: implemented; native pending. Before markSent, an unsent null-base
+capture binds the latest remembered head, including one learned while an origin lookup was
+in flight. Sent bodies remain immutable. Regression red, 19 outbox tests green
+(/tmp/r4-head-{red,green}.log). Final full check/pair refresh follows remaining corrections.

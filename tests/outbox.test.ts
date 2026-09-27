@@ -327,3 +327,22 @@ it('keeps a definitive 401 rejection visible while the dependent waits offline',
     expect(worker.message(store.list()[0]!)).toContain('Waiting for reconnection');
   } finally { worker.dispose(); connection.dispose(); cleanup(); }
 });
+
+it('binds a newly known head before sending a dependent whose rejected predecessor was removed', async () => {
+  const { store, cleanup } = storeFixture();
+  const next = { ...command, commandId: crypto.randomUUID(), baseVersionId: null };
+  store.enqueue({ ...command, baseVersionId: null }); store.enqueue(next);
+  store.markSent(command.commandId); store.discardTracking(command.commandId, true);
+  const current = crypto.randomUUID();
+  store.rememberHead({ connectionId: command.connectionId, workspaceEpoch: command.workspaceEpoch,
+    workspaceLabel: 'Test', capabilities: ['capture_selection'] }, command.origin.noteId, current);
+  const sent: unknown[] = [];
+  const connection = await connect(async (_url, _method, body) => {
+    sent.push(body); return { status: 200, body: { ...receipt, commandId: next.commandId } };
+  });
+  const worker = new OutboxWorker(store, connection, []);
+  try {
+    await vi.waitFor(() => expect(store.list()[0]!.receipt).not.toBeNull());
+    expect(sent).toEqual([{ ...next, baseVersionId: current }]);
+  } finally { worker.dispose(); connection.dispose(); cleanup(); }
+});

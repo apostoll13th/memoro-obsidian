@@ -100,12 +100,16 @@ export class OutboxWorker {
       }
       // Migration-cleared evidence is not known absence. Resolve a legacy unsent
       // null base against the server; never rewrite an uncertain already-sent body.
-      if (!entry.sent && entry.command.operation === 'capture_selection' && entry.command.baseVersionId === null
-        && !this.store.rememberedHead(entry.command, entry.command.origin.noteId)) {
-        const head = await this.connection.originHead(entry.command.origin.noteId);
-        if (this.disposed || !this.matches(entry)) return;
-        if (head?.lifecycle === 'archived') throw new ProtocolFailure('ORIGIN_CONFLICT', false);
-        entry = this.store.bindUnsentCaptureBase(id, head?.sourceVersionId ?? null);
+      if (!entry.sent && entry.command.operation === 'capture_selection' && entry.command.baseVersionId === null) {
+        let known = this.store.rememberedHead(entry.command, entry.command.origin.noteId);
+        if (!known) {
+          const head = await this.connection.originHead(entry.command.origin.noteId);
+          if (this.disposed || !this.matches(entry)) return;
+          if (head?.lifecycle === 'archived') throw new ProtocolFailure('ORIGIN_CONFLICT', false);
+          known = this.store.rememberedHead(entry.command, entry.command.origin.noteId)
+            ?? { sourceVersionId: head?.sourceVersionId ?? null };
+        }
+        entry = this.store.bindUnsentCaptureBase(id, known.sourceVersionId);
       }
       // Durable uncertainty marker precedes every first POST, even a synchronous failure.
       this.store.markSent(id);
