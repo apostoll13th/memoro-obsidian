@@ -31,6 +31,7 @@ export class ConnectionController {
   private disposed = false;
   private admittedRequests: number[] = [];
   private deferredUntil = 0;
+  private busyStreak = 0;
   private readonly listeners = new Set<(state: ConnectionState) => void>();
   private readonly cancellations = new Set<() => void>();
 
@@ -253,8 +254,8 @@ export class ConnectionController {
           }
           const failure = obsidianErrorSchema.safeParse(response.body);
           if (response.status === 429 || (failure.success && failure.data.code === 'BUSY')) {
-            const delay = response.status === 429 ? 60_000 : 1000;
-            if (response.status === 429) this.deferredUntil = performance.now() + delay;
+            const delay = Math.min(60_000, 1000 * 2 ** Math.min(this.busyStreak++, 6));
+            this.deferredUntil = performance.now() + delay;
             reject(new RequestDeferred(delay)); return;
           }
           reject(failure.success ? new ProtocolFailure(failure.data.code,
@@ -262,6 +263,8 @@ export class ConnectionController {
             : new ProtocolFailure('INVALID_RESPONSE', false));
           return;
         }
+        this.busyStreak = 0;
+        this.deferredUntil = 0;
         resolve(response.body);
       }, error => {
         if (settled) return;

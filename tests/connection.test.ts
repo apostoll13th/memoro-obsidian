@@ -236,21 +236,39 @@ it.each(['network', 'timeout', 'unauthorized'])('retains a resumable token after
   } finally { controller.dispose(); }
 });
 
-it.each([503, 429])('separates ordinary BUSY from rate exhaustion and permits pairing (HTTP %s)', async status => {
+it.each([503, 429])('paces temporary refusal and permits pairing (HTTP %s)', async status => {
   const request = vi.fn<HttpTransport['request']>().mockResolvedValueOnce(info).mockResolvedValueOnce(paired)
     .mockResolvedValueOnce({ status, body: { code: 'BUSY', message: 'Busy', retryable: true } });
   const controller = new ConnectionController({ request }, identity);
   try {
     await controller.connect('http://127.0.0.1:4567', code);
     const failure = await controller.focusMemoro().catch(error => error as RequestDeferred);
-    expect(failure).toMatchObject({ retryAfterMs: status === 429 ? 60_000 : 1000 });
+    expect(failure).toMatchObject({ retryAfterMs: 1000 });
     expect((failure as RequestDeferred).message).toMatch(/Retry in \d+ seconds/);
     expect((failure as RequestDeferred).message).not.toContain('automatically');
-    if (status === 503) {
-      request.mockResolvedValueOnce({ status: 200, body: {} });
-      await controller.focusMemoro();
-    }
     request.mockResolvedValueOnce(info).mockResolvedValueOnce(paired);
     expect(await controller.connect('http://127.0.0.1:4567', code)).toBe(true);
   } finally { controller.dispose(); }
+});
+
+it('backs off repeated protocol BUSY up to a minute and resets after success', async () => {
+  let now = 0; const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+  const request = vi.fn<HttpTransport['request']>().mockResolvedValueOnce(info).mockResolvedValueOnce(paired);
+  const controller = new ConnectionController({ request }, identity);
+  try {
+    await controller.connect('http://127.0.0.1:4567', code);
+    for (const delay of [1000, 2000, 4000, 8000, 16000, 32000, 60000, 60000]) {
+      request.mockResolvedValueOnce({ status: 503, body: { code: 'BUSY', message: 'Busy', retryable: true } });
+      await expect(controller.focusMemoro()).rejects.toMatchObject({ retryAfterMs: delay });
+      const count = request.mock.calls.length;
+      await expect(controller.focusMemoro()).rejects.toMatchObject({ retryAfterMs: delay });
+      expect(request).toHaveBeenCalledTimes(count);
+      now += delay;
+    }
+    request.mockResolvedValueOnce({ status: 200, body: {} }); await controller.focusMemoro();
+    request.mockResolvedValueOnce({ status: 503, body: { code: 'BUSY', message: 'Busy', retryable: true } });
+    await expect(controller.focusMemoro()).rejects.toMatchObject({ retryAfterMs: 1000 });
+    request.mockResolvedValueOnce(info).mockResolvedValueOnce(paired);
+    expect(await controller.connect('http://127.0.0.1:4567', code)).toBe(true);
+  } finally { controller.dispose(); clock.mockRestore(); }
 });

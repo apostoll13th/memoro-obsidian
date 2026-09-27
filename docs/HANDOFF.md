@@ -446,8 +446,8 @@ connection/outbox tests green (/tmp/r3-token-{red,green}.log). No token is persi
 ## P2/T181 correction (2026-09-27)
 
 Implemented; native pending. Budget rejection asks Retry in N seconds without promising
-queue admission. Ordinary BUSY yields a one-second request-local delay; only HTTP 429 sets
-a shared 60-second cooldown. Info/pairing bypass the local admission budget. Durable queue
+queue admission. Repeated BUSY responses now yield shared exponential cooldown 1/2/4/8/16/32/60 seconds,
+reset by a successful response. The server uses protocol BUSY, not HTTP 429. Info/pairing bypass the local admission budget. Durable queue
 and observation owners still resume their own saved work. Two red regressions; 51 focused
 connection/follow/outbox tests pass (/tmp/r3-budget-client-{red,green}.log).
 
@@ -466,3 +466,8 @@ P3 dependent head race: implemented; native pending. Before markSent, an unsent 
 capture binds the latest remembered head, including one learned while an origin lookup was
 in flight. Sent bodies remain immutable. Regression red, 19 outbox tests green
 (/tmp/r4-head-{red,green}.log). Final full check/pair refresh follows remaining corrections.
+
+P3 BUSY pacing: red/green connection regression verifies progression, cap, admission
+during cooldown, reset after success and pairing bypass. /tmp/r4-busy-{red,green}.log.
+Implemented; native pending. HTTP 429 remains defensive compatibility, with the same
+backoff; no protocol change.
