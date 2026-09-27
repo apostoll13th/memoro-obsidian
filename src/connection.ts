@@ -36,6 +36,24 @@ export class ConnectionController {
 
   constructor(private readonly transport: HttpTransport, private readonly identity: { installationId: string; vaultId: string },
     private readonly watchdogMs = 7000) {}
+  get canReconnect(): boolean { return !this.disposed && this.token !== undefined && this.value.phase === 'error'; }
+  async reconnect(): Promise<boolean> {
+    if (!this.canReconnect) return false;
+    const generation = ++this.generation;
+    this.cancelPending();
+    this.publish({ ...this.value, phase: 'connecting', message: 'Reconnecting…' });
+    try {
+      obsidianOriginResponseSchema.parse(await this.request(
+        `/v1/origins/${crypto.randomUUID()}?workspaceEpoch=${this.value.workspaceEpoch}`, 'GET', undefined, this.token));
+      if (!this.owns(generation)) return false;
+      this.publish({ ...this.value, phase: 'connected', message: 'Connected' });
+      return true;
+    } catch (error) {
+      if (this.owns(generation)) this.publish({ ...this.value, phase: 'error',
+        message: error instanceof Error ? error.message : 'Reconnect failed. Retry when Memoro is available.' });
+      return false;
+    }
+  }
   get state(): ConnectionState { return this.value; }
   subscribe(listener: (state: ConnectionState) => void): () => void {
     if (this.disposed) return () => undefined;
@@ -178,8 +196,7 @@ export class ConnectionController {
   }
   waitForReconnect(): void {
     if (this.disposed) return;
-    this.generation++; this.token = undefined; this.cancelPending();
-    this.publish({ phase: 'error', endpoint: this.value.endpoint, message: 'Memoro is unavailable. Saved selections wait for reconnection.' });
+    this.degrade(this.generation, 'Memoro is unavailable. Saved selections wait for reconnection.');
   }
   dispose(): void {
     this.disposed = true; this.generation++; this.token = undefined;
@@ -193,7 +210,6 @@ export class ConnectionController {
   private degrade(generation: number, message: string): void {
     if (!this.owns(generation) || this.value.phase !== 'connected') return;
     this.generation++;
-    this.token = undefined;
     this.cancelPending();
     this.publish({ ...this.value, phase: 'error', message });
   }
@@ -228,6 +244,7 @@ export class ConnectionController {
         finish();
         if (response.status !== 200) {
           if (response.status === 401) {
+            if (this.owns(generation)) this.token = undefined;
             this.degrade(generation, 'Authorization expired or was revoked. Pair again to resume delivery.');
             reject(new ProtocolFailure('UNAUTHORIZED', false, true)); return;
           }

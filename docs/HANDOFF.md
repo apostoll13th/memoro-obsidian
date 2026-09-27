@@ -433,3 +433,12 @@ local and is retired before retry: restart or an earlier uncertain delivery does
 non-commit merely because a later status/authentication request failed. No v4 format change.
 Red: /tmp/r3-d1-red.log; green: outbox/boundary 24 tests (/tmp/r3-d1-green.log).
 Full check is deferred to the end of this group under the owner's execution budget.
+
+## P2/T182 correction (2026-09-27)
+
+Implemented; native pending. Network errors/watchdog timeouts degrade display but retain
+session token and owner in memory. Retry queued work or Reconnect saved session performs
+an authenticated read before restoring Connected. A current 401 retires the token; late
+replaced-owner replies cannot erase newer credentials. Explicit disconnect, unload and new
+pairing still retire their old session intentionally. Three red regressions, 35 focused
+connection/outbox tests green (/tmp/r3-token-{red,green}.log). No token is persisted.

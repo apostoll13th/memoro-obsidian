@@ -49,7 +49,10 @@ export class OutboxWorker {
     this.store.discardTracking(id, this.rejected.has(id));
     this.rejected.delete(id); this.paused.delete(id); this.messages.delete(id); this.wake(); this.changed();
   }
-  retry(id: string): void { this.rejected.delete(id); this.paused.delete(id); this.attempts.delete(id); this.wake(); }
+  retry(id: string): void { this.rejected.delete(id); this.paused.delete(id); this.attempts.delete(id);
+    if (this.connection.canReconnect) void this.connection.reconnect().then(() => this.wake());
+    else this.wake();
+  }
   wake(): void {
     if (this.disposed || this.storageFailed || this.running || this.timer || this.connection.state.phase !== 'connected') return;
     const entry = this.store.list().find(item => !item.receipt && !this.store.waitingForFirstCapture(item) && !this.paused.has(item.command.commandId) && this.matches(item) &&

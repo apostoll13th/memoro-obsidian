@@ -215,3 +215,23 @@ it('preserves the granted observe scope when re-pairing with the prefilled choic
     expect(request.mock.calls[3]?.[2]).toMatchObject({ requestedScopes: ['capture', 'status', 'observe'] });
   } finally { controller.dispose(); }
 });
+
+it.each(['network', 'timeout', 'unauthorized'])('retains a resumable token after %s only when authorization remains valid', async failure => {
+  const request = vi.fn<HttpTransport['request']>().mockResolvedValueOnce(info).mockResolvedValueOnce(paired);
+  const controller = new ConnectionController({ request }, identity, 5);
+  try {
+    await controller.connect('http://127.0.0.1:4567', code);
+    if (failure === 'timeout') request.mockReturnValueOnce(new Promise(() => {}));
+    else if (failure === 'unauthorized') request.mockResolvedValueOnce({ status: 401, body: {} });
+    else request.mockRejectedValueOnce(new Error('offline'));
+    await expect(controller.focusMemoro()).rejects.toThrow();
+    expect(controller.canReconnect).toBe(failure !== 'unauthorized');
+    request.mockResolvedValueOnce({ status: 200, body: null });
+    expect(await controller.reconnect()).toBe(failure !== 'unauthorized');
+    if (failure !== 'unauthorized') {
+      expect(request.mock.calls.at(-1)![3]).toBe(paired.body.token);
+      expect(controller.state.phase).toBe('connected');
+      expect(request.mock.calls.filter(call => call[0].endsWith('/v1/pair'))).toHaveLength(1);
+    }
+  } finally { controller.dispose(); }
+});

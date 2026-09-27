@@ -222,6 +222,7 @@ function renderConnection(container: HTMLElement, plugin: MemoroPlugin): () => v
   });
   const status = container.createEl('p', { attr: { role: 'status' } });
   let connectButton: HTMLButtonElement | undefined;
+  let reconnectButton: HTMLButtonElement | undefined;
   new Setting(container).setName('Connection').setDesc('Grants capture and status access. Ratings stay in Memoro.')
     .addButton(button => {
       connectButton = button.buttonEl;
@@ -230,8 +231,11 @@ function renderConnection(container: HTMLElement, plugin: MemoroPlugin): () => v
           device.saveEndpoint(validated); await connection.connect(validated, code, allowObserve); }
         catch (error) { new Notice(error instanceof Error ? error.message : 'Check the local endpoint and device state permissions.'); }
       });
+    }).addButton(button => { reconnectButton = button.buttonEl; button.setButtonText('Reconnect saved session')
+      .onClick(async () => { await connection.reconnect(); });
     }).addButton(button => button.setButtonText('Disconnect and revoke').onClick(() => { new DisconnectModal(plugin.app, connection).open(); }));
   return connection.subscribe(state => {
+    if (reconnectButton) reconnectButton.disabled = !connection.canReconnect;
     status.setText(state.workspaceLabel ? `${state.message} — ${state.workspaceLabel}` : state.message);
     if (connectButton) connectButton.disabled = state.phase === 'connecting';
   });
