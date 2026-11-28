@@ -2,6 +2,7 @@ import { Modal, Notice, Setting, type App, type TFile } from 'obsidian';
 import type { ConnectionController } from './connection';
 import type { NoteRegistry } from './note-registry';
 import type { OutboxWorker } from './outbox-worker';
+import type { NoteObserver } from './note-observer';
 
 /** Each modal owns one immutable note context; late reads never update its successor. */
 export class NoteStatusModal extends Modal {
@@ -14,7 +15,7 @@ export class NoteStatusModal extends Modal {
   private closed = false;
   constructor(app: App, private readonly file: TFile, private readonly connection: ConnectionController,
     private readonly registry: NoteRegistry, private readonly outbox: OutboxWorker,
-    private readonly capture: (mode: 'learning' | 'source_only') => void) { super(app); }
+    private readonly capture: (mode: 'learning' | 'source_only') => void, private readonly observer?: NoteObserver) { super(app); }
   onOpen(): void {
     this.setTitle(`Memoro — ${this.file.basename}`);
     const note = this.registry.lookup(this.file.path);
@@ -39,6 +40,15 @@ export class NoteStatusModal extends Modal {
     }
     const entry = this.outbox.store.list().filter(item => item.command.origin.noteId === this.noteId).at(-1);
     if (entry) this.contentEl.createEl('p', { text: `Last local delivery: ${this.outbox.message(entry)}` });
+    if (known && this.observer) {
+      const observer = this.observer; const noteId = known.noteId;
+      this.contentEl.createEl('p', { text: observer.state(noteId), attr: { role: 'status' } });
+      new Setting(this.contentEl).addButton(button => button.setButtonText('Refresh follow permission').setDisabled(!connected).onClick(() => {
+        void observer.refreshPermission(noteId).then(() => {
+          if (!this.closed && this.registry.lookup(this.file.path)?.noteId === noteId) this.render();
+        });
+      }));
+    }
     new Setting(this.contentEl).addButton(button => button.setButtonText('Add selection').onClick(() => this.capture('learning')))
       .addButton(button => button.setButtonText('Add source only').onClick(() => this.capture('source_only')))
       .addButton(button => button.setButtonText('Open Memoro').setDisabled(!connected).onClick(() => { void this.connection.focusMemoro().catch(() => new Notice('Could not open Memoro. Reconnect and retry.')); }));

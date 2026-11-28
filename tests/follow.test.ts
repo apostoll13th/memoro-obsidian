@@ -4,13 +4,14 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
 import { retireReplacedNote } from '../src/retire-replaced-note';
-import { FollowStore } from '../src/follow-store';
+import { FollowStore, type FollowRecord } from '../src/follow-store';
 import { OutboxStore } from '../src/outbox';
 import { OutboxWorker } from '../src/outbox-worker';
 import { ConnectionController } from '../src/connection';
 import { NoteObserver } from '../src/note-observer';
 import { uniqueNoteIdentities } from '../src/identity-inventory';
 import type { ObsidianCommand } from '../src/protocol-v1';
+import type { ObsidianEnrollmentCommand } from '../src/obsidian-enrollment';
 const cleanups: (() => void)[] = [];
 afterEach(() => { for (const cleanup of cleanups.reverse().splice(0)) cleanup(); });
 function fixture() {
@@ -247,7 +248,7 @@ it('retires an old enrollment before identity replacement and replays a lost unf
     .mockRejectedValueOnce(new Error('lost response'))
     .mockResolvedValueOnce({ ...f.enrollment, lifecycle: 'revoked', revision: 2 });
   const connection = { state: { phase: 'connected', connectionId: f.connectionId, workspaceEpoch: f.workspaceEpoch },
-    changeEnrollment } as unknown as ConnectionController;
+    changeEnrollment, enrollment: vi.fn().mockResolvedValue(f.enrollment) } as unknown as ConnectionController;
   await expect(retireReplacedNote(f.noteId, f.follows, f.store, connection)).rejects.toThrow('lost response');
   expect(f.follows.list()).toHaveLength(1);
   expect(f.follows.pending()).toHaveLength(1);
@@ -287,6 +288,8 @@ function observerFixture(debounceMs = 60000, persist?: (initial: ReturnType<type
   const enrollmentResponse = vi.fn(async (noteId: string) => ({ status: 200, body: active.get(noteId) ?? null }));
   const statusResponse = vi.fn(async (commandId: string): Promise<{ status: number; body: unknown }> => ({ status: 200,
     body: { kind: 'unknown', commandId, workspaceEpoch: f.workspaceEpoch } }));
+  const permissionResponse = vi.fn<(command: ObsidianEnrollmentCommand) => Promise<{ status: number; body: unknown }>>(async () => ({ status: 500,
+    body: { code: 'INTERNAL', message: 'No fixture permission receipt', retryable: true } }));
   const connection = new ConnectionController({ request: async (url, method, body) => {
     const path = new URL(url).pathname;
     requests.push(`${method} ${path}`);
@@ -294,6 +297,7 @@ function observerFixture(debounceMs = 60000, persist?: (initial: ReturnType<type
       workspaceLabel: 'Test', capabilities: ['observe_note', 'capture_selection', 'status'] } };
     if (path === '/v1/pair') return { status: 200, body: { protocolVersion: 1, workspaceEpoch: f.workspaceEpoch,
       connectionId: pairedConnectionId, token: 'a'.repeat(43), grantedScopes: ['capture', 'status', 'observe'] } };
+    if (path === '/v1/enrollments/commands' && method === 'POST') return permissionResponse(body as ObsidianEnrollmentCommand);
     if (path.startsWith('/v1/enrollments/')) return enrollmentResponse(path.split('/').at(-1)!);
     if (path.startsWith('/v1/origins/')) return { status: 200, body: null };
     if (path.startsWith('/v1/commands/') && method === 'GET') return statusResponse(path.split('/').at(-1)!);
@@ -314,7 +318,7 @@ function observerFixture(debounceMs = 60000, persist?: (initial: ReturnType<type
   cleanups.push(() => { observer.dispose(); worker.dispose(); connection.dispose(); });
   const connect = () => connection.connect('http://127.0.0.1:5555', 'a'.repeat(32), true);
   const pairAs = (id: string) => { pairedConnectionId = id; return connect(); };
-  return { ...f, active, requests, posted, enrollmentResponse, statusResponse, connection, worker, read, permitted, observer, connect, pairAs };
+  return { ...f, active, requests, posted, enrollmentResponse, statusResponse, permissionResponse, connection, worker, read, permitted, observer, connect, pairAs };
 }
 
 it('queries the current enrollment before every automatic saved-text read', async () => {
@@ -727,4 +731,186 @@ it('retires an in-flight verification across same-ID reconnection before replayi
   expect(f.enrollmentResponse).toHaveBeenCalledTimes(2);
   expect(f.posted).toEqual([]);
   expect(new OutboxStore(f.directory, f.vaultId).list()).toEqual([{ command: f.observation, sent: true, receipt: null }]);
+});
+
+function pendingFollow(initial: ReturnType<typeof fixture>): ObsidianEnrollmentCommand {
+  const stop = { protocolVersion: 1 as const, operation: 'unfollow' as const, commandId: randomUUID(), connectionId: initial.connectionId,
+    workspaceEpoch: initial.workspaceEpoch, enrollmentId: initial.enrollment.id, expectedRevision: initial.enrollment.revision };
+  initial.follows.prepare(stop, 'Note.md'); initial.follows.confirm(stop.commandId, { ...initial.enrollment, lifecycle: 'revoked', revision: 2 });
+  const command = { ...initial.command, commandId: randomUUID() };
+  initial.follows.prepare(command, 'Note.md'); return command;
+}
+function pendingIdentity(initial: ReturnType<typeof fixture>): ObsidianEnrollmentCommand {
+  const command = { protocolVersion: 1 as const, operation: 'identity' as const, commandId: randomUUID(), connectionId: initial.connectionId,
+    workspaceEpoch: initial.workspaceEpoch, enrollmentId: initial.enrollment.id, expectedRevision: initial.enrollment.revision, identityMode: 'frontmatter' as const };
+  initial.follows.prepare(command, 'Note.md'); return command;
+}
+function permissionReceipt(command: ObsidianEnrollmentCommand, enrollment: FollowRecord['enrollment']) {
+  return { status: 200, body: { commandId: command.commandId, workspaceEpoch: command.workspaceEpoch, enrollment } };
+}
+
+it.each((['follow', 'identity'] as const).flatMap(operation => (['stopped', 'replaced'] as const).map(remote => ({ operation, remote }))))(
+  'acknowledges historical $operation receipt but keeps $remote permission inactive', async ({ operation, remote }) => {
+    let command!: ObsidianEnrollmentCommand;
+    const f = observerFixture(60000, initial => { command = operation === 'follow' ? pendingFollow(initial) : pendingIdentity(initial); });
+    const historical = operation === 'follow' ? { ...f.enrollment, id: randomUUID() }
+      : { ...f.enrollment, identityMode: 'frontmatter' as const, revision: 2 };
+    f.active.set(f.noteId, remote === 'stopped' ? null : { ...historical, id: randomUUID() });
+    f.permissionResponse.mockResolvedValueOnce(permissionReceipt(command, historical));
+    await f.connect(); await f.observer.flush();
+    expect(f.read).not.toHaveBeenCalled();
+    const result = await f.observer.resolvePermission(command, f.noteId, () => true);
+    expect(result.message).toContain('receipt recorded');
+    expect(result.message).toContain(remote === 'stopped' ? 'No active follow permission' : 'different active permission');
+    expect(result.canActivate()).toBe(false);
+    expect(f.permissionResponse).toHaveBeenCalledExactlyOnceWith(command);
+    const reopened = new FollowStore(f.directory, f.vaultId);
+    expect(reopened.pending()).toEqual([]);
+    expect(reopened.list()[0]?.enrollment).toEqual(historical);
+    f.permitted.mockReturnValue(false); f.observer.changed(f.noteId); await f.observer.flush();
+    expect(f.observer.state(f.noteId)).toContain(remote === 'stopped' ? 'No active follow permission' : 'different active permission');
+    f.permitted.mockReturnValue(true); f.observer.changed(f.noteId); await f.observer.flush();
+    expect(f.read).not.toHaveBeenCalled();
+    expect(f.posted).toEqual([]);
+  },
+);
+
+it('records a historical receipt when current lookup is unavailable and resumes only after a later matching check', async () => {
+  let command!: ObsidianEnrollmentCommand;
+  const f = observerFixture(60000, initial => { command = pendingFollow(initial); });
+  const historical = { ...f.enrollment, id: randomUUID() };
+  f.active.set(f.noteId, historical);
+  f.permissionResponse.mockResolvedValueOnce(permissionReceipt(command, historical));
+  f.enrollmentResponse.mockResolvedValueOnce({ status: 403, body: { code: 'SCOPE_DENIED', message: 'Unavailable', retryable: false } });
+  await f.connect();
+  const recovered = await f.observer.resolvePermission(command, f.noteId, () => true);
+  expect(recovered.message).toContain('receipt recorded');
+  expect(recovered.message).toContain('could not be verified');
+  expect(recovered.canActivate()).toBe(false);
+  expect(new FollowStore(f.directory, f.vaultId).pending()).toEqual([]);
+  expect(f.read).not.toHaveBeenCalled(); expect(f.posted).toEqual([]);
+  const refreshed = await f.observer.refreshPermission(f.noteId);
+  expect(refreshed).toContain('currently active');
+  expect(f.read).not.toHaveBeenCalled(); expect(f.posted).toEqual([]);
+  const verified = await f.observer.verifyApprovedPermission(f.noteId);
+  expect(verified.active && verified.current()).toBe(true);
+  // Explicit resume (the modal separately confirms the local file before this call).
+  f.observer.changed(f.noteId); await f.observer.flush();
+  await vi.waitFor(() => expect(f.posted).toHaveLength(1));
+  expect(f.posted[0]).toMatchObject({ enrollmentId: historical.id });
+  expect(f.permissionResponse).toHaveBeenCalledTimes(1);
+});
+
+it('retains an unconfirmed unfollow command even when the current enrollment is definitively absent', async () => {
+  let command!: ObsidianEnrollmentCommand;
+  const f = observerFixture(60000, initial => {
+    command = { protocolVersion: 1, operation: 'unfollow', commandId: randomUUID(), connectionId: initial.connectionId,
+      workspaceEpoch: initial.workspaceEpoch, enrollmentId: initial.enrollment.id, expectedRevision: initial.enrollment.revision };
+    initial.follows.prepare(command, 'Note.md');
+  });
+  f.active.set(f.noteId, null);
+  f.permissionResponse.mockResolvedValueOnce({ status: 403, body: { code: 'SCOPE_DENIED', message: 'Stopped elsewhere', retryable: false } });
+  await f.connect();
+  const unknown = await f.observer.resolvePermission(command, f.noteId, () => true);
+  expect(unknown.message).toContain('Pending permission command outcome unconfirmed');
+  expect(unknown.message).toContain('No active follow permission');
+  expect(unknown.canActivate()).toBe(false);
+  expect(new FollowStore(f.directory, f.vaultId).pending()[0]?.command).toEqual(command);
+  expect(f.follows.list()[0]?.enrollment).toEqual(f.enrollment);
+  const receipt = { ...f.enrollment, lifecycle: 'revoked' as const, revision: 2 };
+  f.permissionResponse.mockResolvedValueOnce(permissionReceipt(command, receipt));
+  const confirmed = await f.observer.resolvePermission(command, f.noteId, () => true);
+  expect(confirmed.message).toContain('receipt recorded');
+  expect(confirmed.message).toContain('No active follow permission');
+  expect(confirmed.canActivate()).toBe(false);
+  expect(new FollowStore(f.directory, f.vaultId).pending()).toEqual([]);
+  expect(f.follows.list()).toEqual([]);
+  expect(f.read).not.toHaveBeenCalled(); expect(f.posted).toEqual([]);
+});
+
+it('uses a fresh explicit Follow after historical permission was stopped', async () => {
+  let command!: ObsidianEnrollmentCommand;
+  const f = observerFixture(60000, initial => { command = pendingFollow(initial); });
+  const historical = { ...f.enrollment, id: randomUUID() };
+  f.active.set(f.noteId, null); f.permissionResponse.mockResolvedValueOnce(permissionReceipt(command, historical));
+  await f.connect();
+  expect((await f.observer.resolvePermission(command, f.noteId, () => true)).canActivate()).toBe(false);
+  expect(f.posted).toEqual([]);
+  const fresh = { ...f.command, commandId: randomUUID() };
+  const current = { ...historical, id: randomUUID() };
+  f.follows.prepare(fresh, 'Note.md'); f.active.set(f.noteId, current);
+  f.permissionResponse.mockResolvedValueOnce(permissionReceipt(fresh, current));
+  const result = await f.observer.resolvePermission(fresh, f.noteId, () => true);
+  expect(result.canActivate()).toBe(true);
+  expect(f.permissionResponse.mock.calls.map(([body]) => body)).toEqual([command, fresh]);
+  expect(f.follows.list()[0]?.enrollment).toEqual(current);
+  f.observer.changed(f.noteId); await f.observer.flush();
+  await vi.waitFor(() => expect(f.posted).toHaveLength(1));
+  expect(f.posted[0]).toMatchObject({ enrollmentId: current.id });
+});
+
+it('fences receipt activation if local generation changes during the current GET', async () => {
+  let command!: ObsidianEnrollmentCommand;
+  const f = observerFixture(60000, initial => { command = pendingIdentity(initial); });
+  const historical = { ...f.enrollment, identityMode: 'frontmatter' as const, revision: 2 };
+  f.active.set(f.noteId, historical); f.permissionResponse.mockResolvedValueOnce(permissionReceipt(command, historical));
+  let release!: () => void;
+  f.enrollmentResponse.mockImplementationOnce(() => new Promise(resolve => { release = () => resolve({ status: 200, body: historical }); }));
+  await f.connect(); const resolving = f.observer.resolvePermission(command, f.noteId, () => true);
+  await vi.waitFor(() => expect(f.enrollmentResponse).toHaveBeenCalledTimes(1));
+  expect(new FollowStore(f.directory, f.vaultId).pending()).toEqual([]);
+  f.observer.changed(f.noteId); await f.observer.flush();
+  expect(f.read).not.toHaveBeenCalled(); release();
+  const result = await resolving;
+  expect(result.canActivate()).toBe(false);
+  expect(f.follows.list()[0]?.enrollment).toEqual(historical);
+  expect(f.posted).toEqual([]);
+});
+
+it('displays read-only permission status without scheduling observations or adopting an existing replacement', async () => {
+  const f = observerFixture(); f.active.set(f.noteId, { ...f.enrollment, id: randomUUID() });
+  await f.connect(); const before = f.follows.list();
+  expect(await f.observer.refreshPermission(f.noteId)).toContain('different active permission');
+  expect(f.requests.filter(request => request.includes('/v1/enrollments/'))).toEqual([`GET /v1/enrollments/${f.noteId}`]);
+  expect(f.permissionResponse).not.toHaveBeenCalled(); expect(f.read).not.toHaveBeenCalled(); expect(f.posted).toEqual([]);
+  expect(f.follows.list()).toEqual(before);
+  f.connection.waitForReconnect();
+  expect(f.observer.state(f.noteId)).toContain('reconnect');
+  expect(f.observer.state(f.noteId)).not.toContain('different active permission');
+});
+
+it('shares the authoritative read-only status with the matching queued observation even without local file confirmation', async () => {
+  const f = observerFixture(60000, initial => persistedObservation(false, initial));
+  f.permitted.mockReturnValue(false); f.active.set(f.noteId, null);
+  await f.connect();
+  expect(await f.observer.refreshPermission(f.noteId)).toContain('No active follow permission');
+  expect(f.worker.message(f.store.list()[0]!)).toContain('No active follow permission');
+  expect(f.read).not.toHaveBeenCalled(); expect(f.posted).toEqual([]); expect(f.permissionResponse).not.toHaveBeenCalled();
+  f.connection.waitForReconnect();
+  expect(f.worker.message(f.store.list()[0]!)).toContain('reconnection');
+  expect(f.worker.message(f.store.list()[0]!)).not.toContain('No active follow permission');
+});
+
+it('acknowledges a permission receipt before transport failure and verifies it separately on reconnect', async () => {
+  let command!: ObsidianEnrollmentCommand;
+  const f = observerFixture(60000, initial => { command = pendingFollow(initial); });
+  const historical = { ...f.enrollment, id: randomUUID() };
+  f.active.set(f.noteId, historical); f.permissionResponse.mockResolvedValueOnce(permissionReceipt(command, historical));
+  f.enrollmentResponse.mockRejectedValueOnce(Object.assign(new Error('Connection refused'), { code: 'ECONNREFUSED' }));
+  await f.connect(); const result = await f.observer.resolvePermission(command, f.noteId, () => true);
+  expect(result.message).toContain('receipt recorded'); expect(result.canActivate()).toBe(false);
+  expect(f.connection.state.phase).toBe('error'); expect(f.observer.state(f.noteId)).toContain('reconnect');
+  expect(new FollowStore(f.directory, f.vaultId).list()[0]?.enrollment).toEqual(historical);
+  expect(new FollowStore(f.directory, f.vaultId).pending()).toEqual([]);
+  expect(await f.connection.reconnect()).toBe(true);
+  expect(await f.observer.refreshPermission(f.noteId)).toContain('currently active');
+  expect(f.permissionResponse).toHaveBeenCalledTimes(1); expect(f.read).not.toHaveBeenCalled(); expect(f.posted).toEqual([]);
+});
+
+it('permits explicitly replacing a capture note identity after current Stop without inventing a receipt', async () => {
+  const f = observerFixture(); f.active.set(f.noteId, null); await f.connect();
+  await retireReplacedNote(f.noteId, f.follows, f.store, f.connection);
+  expect(f.permissionResponse).not.toHaveBeenCalled();
+  expect(new FollowStore(f.directory, f.vaultId).list()[0]?.enrollment).toEqual(f.enrollment);
+  expect(new FollowStore(f.directory, f.vaultId).pending()).toEqual([]);
 });

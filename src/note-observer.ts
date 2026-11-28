@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { RequestDeferred, type ConnectionController, type ConnectionState } from './connection';
 import type { FollowRecord, FollowStore } from './follow-store';
+import { obsidianEnrollmentCommandSchema, type ObsidianEnrollmentCommand } from './obsidian-enrollment';
 import type { ObservationVerification, OutboxWorker } from './outbox-worker';
 import { obsidianCommandSchema, type ObsidianCommand } from './protocol-v1';
 
@@ -8,6 +9,18 @@ export interface ObservationReader {
   /** Current-session identity/complete uniqueness proof, never a path-only guess. */
   permitted(record: FollowRecord): boolean;
   read(record: FollowRecord): Promise<{ text: string; path: string; title: string }>;
+}
+interface PermissionCheck {
+  message: string;
+  active: boolean;
+  current(): boolean;
+}
+interface PermissionMessage {
+  owner: ConnectionState;
+  context: string;
+  message: string;
+  active: boolean;
+  grant: Pick<FollowRecord, 'enrollment' | 'connectionId'> | undefined;
 }
 /** Bounded producer. Learning documents and acceptance are deliberately not writable. */
 export class NoteObserver {
@@ -19,19 +32,116 @@ export class NoteObserver {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private readonly dirty = new Set<string>();
   private readonly messages = new Map<string, string>();
+  private readonly permissionMessages = new Map<string, PermissionMessage>();
+  private readonly resolvingPermissions = new Set<string>();
   private readonly unsubscribe: () => void;
   private readonly unsubscribeQueue: () => void;
   constructor(private readonly follows: FollowStore, private readonly connection: ConnectionController,
     private readonly outbox: OutboxWorker, private readonly reader: ObservationReader, private readonly debounceMs = 750) {
-    this.outbox.setObservationAdmission(command => !!this.approvedObservation(command), command => this.verifyObservation(command));
+    this.outbox.setObservationAdmission(command => !!this.approvedObservation(command), command => this.verifyObservation(command),
+      command => this.observationPermissionMessage(command));
     this.unsubscribe = connection.subscribe(state => {
-      if (state.phase === 'connected') { this.messages.clear(); this.reconcile(); }
+      if (state.phase === 'connected') { this.messages.clear(); this.permissionMessages.clear(); this.reconcile(); }
     });
     this.unsubscribeQueue = outbox.subscribe(() => { if (this.dirty.size) this.schedule(); });
   }
   state(noteId: string): string {
-    return this.connection.state.phase !== 'connected' ? 'Paused: reconnect to verify follow permission.'
-      : this.messages.get(noteId) ?? 'Waiting for saved changes';
+    const context = this.noteContext(noteId);
+    const permission = this.permissionMessages.get(noteId);
+    const verifiedMessage = permission?.owner === this.connection.state && permission.context === JSON.stringify(context) ? permission.message : undefined;
+    if (!context.record && !context.pending.length && !verifiedMessage) return 'No saved follow approval.';
+    const pending = context.pending.length ? 'Pending permission command outcome unconfirmed. ' : '';
+    if (verifiedMessage && permission?.active && context.record && (!this.permitted(context.record) || !this.reader.permitted(context.record)))
+      return pending + verifiedMessage + ' Local observation paused until the note identity and permission tracking are confirmed.';
+    return pending + (this.connection.state.phase !== 'connected' ? 'Paused: reconnect to verify follow permission.'
+      : verifiedMessage ?? this.messages.get(noteId) ?? (context.record ? 'Waiting to verify follow permission.' : 'No saved follow approval.'));
+  }
+  private noteContext(noteId: string) {
+    const record = this.follows.list().find(item => item.enrollment.noteId === noteId);
+    const pending = this.follows.pending().filter(item => item.command.operation === 'follow'
+      ? item.command.noteId === noteId : item.command.enrollmentId === record?.enrollment.id);
+    return { record, pending };
+  }
+  private rememberPermission(noteId: string, message: string, active = false,
+    grant: PermissionMessage['grant'] = this.noteContext(noteId).record): void {
+    this.permissionMessages.set(noteId, { owner: this.connection.state, context: JSON.stringify(this.noteContext(noteId)), message, active, grant });
+  }
+  private observationPermissionMessage(command: Extract<ObsidianCommand, { operation: 'observe_note' }>): string | undefined {
+    const status = this.permissionMessages.get(command.origin.noteId);
+    const grant = status?.grant;
+    if (!status || status.active || !grant || status.owner !== this.connection.state ||
+      status.context !== JSON.stringify(this.noteContext(command.origin.noteId))) return undefined;
+    if (grant.connectionId === command.connectionId && grant.enrollment.workspaceEpoch === command.workspaceEpoch &&
+      grant.enrollment.vaultId === command.origin.vaultId && grant.enrollment.id === command.enrollmentId &&
+      grant.enrollment.identityMode === command.origin.identityMode) return status.message;
+    return undefined;
+  }
+  /** Metadata-only status. No observation scheduling, content read or permission command. */
+  async refreshPermission(noteId: string): Promise<string> {
+    const { record, pending } = this.noteContext(noteId);
+    const owner = pending[0]?.command ?? (record && { connectionId: record.connectionId, workspaceEpoch: record.enrollment.workspaceEpoch });
+    if (!owner) return this.state(noteId);
+    const checked = await this.checkPermission(noteId, owner, record?.enrollment);
+    if (checked.current()) return this.state(noteId);
+    return (this.noteContext(noteId).pending.length ? 'Pending permission command outcome unconfirmed. ' : '') + checked.message;
+  }
+  async verifyApprovedPermission(noteId: string): Promise<PermissionCheck> {
+    const { record, pending } = this.noteContext(noteId);
+    if (!record || pending.length) return { message: 'Resolve pending permission tracking or approve Follow first.', active: false, current: () => false };
+    return this.checkPermission(noteId, { connectionId: record.connectionId, workspaceEpoch: record.enrollment.workspaceEpoch }, record.enrollment);
+  }
+  /** A command receipt records its historical result; only a fresh matching GET can resume following. */
+  async resolvePermission(command: ObsidianEnrollmentCommand, noteId: string, identityCurrent: () => boolean): Promise<{ message: string; canActivate(): boolean }> {
+    const context = this.noteContext(noteId);
+    const pending = context.pending.find(item => item.command.commandId === command.commandId);
+    if (!pending || JSON.stringify(pending.command) !== JSON.stringify(obsidianEnrollmentCommandSchema.parse(command)) || this.resolvingPermissions.has(noteId)) throw new Error('Permission tracking changed. Reopen Follow.');
+    const owner = this.connection.state;
+    const generation = this.generation;
+    const approval = JSON.stringify(context.record && { connectionId: context.record.connectionId, enrollment: context.record.enrollment });
+    const commands = JSON.stringify(context.pending.map(item => item.command));
+    this.resolvingPermissions.add(noteId);
+    try {
+      let receipt: FollowRecord['enrollment'];
+      try { receipt = await this.connection.changeEnrollment(pending.command); }
+      catch {
+        const message = await this.refreshPermission(noteId);
+        return { message, canActivate: () => false };
+      }
+      const latest = this.noteContext(noteId);
+      if (this.retired || !this.follows.available() || receipt.noteId !== noteId ||
+        JSON.stringify(latest.record && { connectionId: latest.record.connectionId, enrollment: latest.record.enrollment }) !== approval ||
+        JSON.stringify(latest.pending.map(item => item.command)) !== commands)
+        throw new Error('Permission receipt arrived after local tracking changed. Resolve the pending command explicitly.');
+      if (command.operation === 'unfollow' ? receipt.lifecycle !== 'revoked' : receipt.lifecycle !== 'active' || receipt.identityMode !== command.identityMode)
+        throw new Error('Permission receipt does not match the saved command.');
+      this.follows.confirm(command.commandId, receipt);
+      const checked = await this.checkPermission(noteId, command, receipt, 'Permission command receipt recorded. ');
+      return { message: checked.message, canActivate: () => checked.active && checked.current() && owner === this.connection.state &&
+        generation === this.generation && identityCurrent() };
+    } finally { this.resolvingPermissions.delete(noteId); }
+  }
+  private async checkPermission(noteId: string, approvedOwner: { connectionId: string; workspaceEpoch: string },
+    expected?: FollowRecord['enrollment'], prefix = ''): Promise<PermissionCheck> {
+    const owner = this.connection.state; const generation = this.generation;
+    const context = JSON.stringify(this.noteContext(noteId));
+    const current = () => !this.retired && this.follows.available() && owner === this.connection.state && generation === this.generation &&
+      context === JSON.stringify(this.noteContext(noteId));
+    let message = 'Current follow permission could not be verified. Reconnect or refresh to retry.';
+    let active = false;
+    if (owner.phase === 'connected' && owner.connectionId === approvedOwner.connectionId && owner.workspaceEpoch === approvedOwner.workspaceEpoch) {
+      try {
+        const remote = await this.connection.enrollment(noteId);
+        if (!remote) message = 'No active follow permission in Memoro. Saved material is retained.';
+        else if (remote.lifecycle !== 'active') throw new Error('Invalid active enrollment response.');
+        else if (!expected || remote.id !== expected.id || expected.lifecycle !== 'active') message = 'Memoro has a different active permission. Approve Follow explicitly to use it.';
+        else if (enrollmentMismatch(expected, remote)) message = 'Follow permission changed in Memoro. Confirm identity and Follow again.';
+        else { message = 'Follow permission currently active in Memoro.'; active = true; }
+      } catch { /* Current permission remains unknown. */ }
+    }
+    if (!current()) return { message: prefix + 'Current follow permission unverified because the connection or note changed. Refresh to retry.', active: false, current };
+    message = prefix + message;
+    this.rememberPermission(noteId, message, active, expected && { enrollment: expected, connectionId: approvedOwner.connectionId });
+    return { message, active, current };
   }
   changed(noteId: string): void { this.generation++; this.dirty.add(noteId); this.schedule(); }
   reconcile(): void { for (const record of this.follows.list()) this.dirty.add(record.enrollment.noteId); this.schedule(); }
@@ -40,7 +150,7 @@ export class NoteObserver {
     return !this.retired && this.follows.available() && this.connection.state.phase === 'connected' &&
       record.enrollment.lifecycle === 'active' && record.connectionId === this.connection.state.connectionId &&
       record.enrollment.workspaceEpoch === this.connection.state.workspaceEpoch &&
-      !this.follows.pending().some(item => item.command.operation !== 'follow' && item.command.enrollmentId === record.enrollment.id);
+      !this.resolvingPermissions.has(record.enrollment.noteId) && this.noteContext(record.enrollment.noteId).pending.length === 0;
   }
   private current(record: FollowRecord, owner: ConnectionState, generation: number): boolean {
     const latest = this.follows.list().find(item => item.enrollment.noteId === record.enrollment.noteId);
@@ -64,11 +174,19 @@ export class NoteObserver {
     try {
       const active = await this.connection.enrollment(command.origin.noteId);
       const mismatch = enrollmentMismatch(record.enrollment, active);
-      if (mismatch === 'stopped') return { current, pause: 'Follow permission stopped or superseded in Memoro. Keep, export or discard this saved operation.' };
-      if (mismatch === 'changed') return { current, pause: 'Follow permission changed. Confirm note identity before retrying.' };
+      if (mismatch === 'stopped') {
+        if (current()) this.rememberPermission(command.origin.noteId, 'Follow permission stopped or superseded in Memoro. Approve Follow again to resume.');
+        return { current, pause: 'Follow permission stopped or superseded in Memoro. Keep, export or discard this saved operation.' };
+      }
+      if (mismatch === 'changed') {
+        if (current()) this.rememberPermission(command.origin.noteId, 'Follow permission changed. Confirm note identity and Follow again.');
+        return { current, pause: 'Follow permission changed. Confirm note identity before retrying.' };
+      }
+      if (current()) this.rememberPermission(command.origin.noteId, 'Follow permission currently active in Memoro.', true);
       return { current };
     } catch (error) {
       if (error instanceof RequestDeferred) throw error;
+      if (current()) this.rememberPermission(command.origin.noteId, 'Follow permission could not be verified. Retry when Memoro is available.');
       return { current, pause: 'Follow permission could not be verified. Retry when Memoro is available.' };
     }
   }
@@ -105,11 +223,12 @@ export class NoteObserver {
           if (!this.current(record, session, generation)) continue;
           const mismatch = enrollmentMismatch(record.enrollment, active);
           if (mismatch) {
-            this.messages.set(noteId, mismatch === 'stopped'
+            this.rememberPermission(noteId, mismatch === 'stopped'
               ? 'Paused: follow permission stopped or superseded in Memoro. Approve Follow again to resume.'
               : 'Paused: follow permission changed. Confirm note identity and Follow again.');
             this.dirty.delete(noteId); continue;
           }
+          this.rememberPermission(noteId, 'Follow permission currently active in Memoro.', true);
           pending = this.outbox.store.list().filter(item => !item.receipt && item.command.origin.noteId === noteId);
           if (pending.some(item => item.sent || item.command.operation === 'capture_selection')) {
             this.messages.set(noteId, 'Waiting for the previous note operation.'); continue;
@@ -146,6 +265,8 @@ export class NoteObserver {
         } catch (error) {
           if (this.retired || generation !== this.generation) continue;
           if (session !== this.connection.state && this.connection.state.phase === 'connected') continue;
+          if (!verified && !(error instanceof RequestDeferred) && session === this.connection.state)
+            this.rememberPermission(noteId, 'Paused: follow permission could not be verified. Retry when Memoro is available.');
           this.messages.set(noteId, !verified && !(error instanceof RequestDeferred)
             ? 'Paused: follow permission could not be verified. Retry when Memoro is available.'
             : error instanceof Error ? error.message : 'Note unavailable');

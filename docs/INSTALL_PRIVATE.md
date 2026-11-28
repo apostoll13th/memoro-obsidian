@@ -16,7 +16,8 @@ not all new following behavior. Use the paired Memoro commit in candidate.json.
    endpoint. Pair in Obsidian. Whole-note following requires explicit permission in both
    apps; changing scopes may require replacing the old connection after resolving its queue.
 5. Use Send selection for a bounded passage. Use Follow for the entire saved Markdown and
-   future saves, including frontmatter. Recheck the exact preview and destination.
+   future saves, including frontmatter. Follow opens permission status without reading
+   the note. Select **Preview saved note**, then approve the exact snapshot and destination.
    Attachments, images, math and transclusions are not expanded into faithful rich content.
 6. Open delivery queue to distinguish queued/outcome unknown from Saved in Memoro. After a
    lost reply, retry/check the same operation rather than creating another capture.
@@ -53,7 +54,9 @@ Do not downgrade Memoro's schema in place. Retain a verified compatible pre-upgr
 | Duplicate memoro_id | Choose the original and give the copy an independent identity explicitly |
 | Source changed in the meantime | Compare latest state; do not rewrite the old queued command's base |
 | Queue full | Resolve/clear saved entries or export/discard tracking with the outcome warning |
-| Permission reply lost | Reopen individual Follow to replay the saved permission command |
+| Permission reply lost | Reopen individual Follow and select Recover pending permission. A historical receipt and the current grant are checked separately |
+| Follow stopped or superseded | Review current permission with Refresh follow permission. Fresh Follow requires a new saved preview and explicit approval; paused queue entries can be exported or resolved individually |
+| Current permission unavailable | Reconnect and refresh. Verify approved permission and resume checks the existing local approval and note identity |
 | Partial folder/tag success | Completed notes stay followed; recover pending notes individually |
 
 For reports include app/plugin versions, candidate SHA, OS, exact action and redacted error.

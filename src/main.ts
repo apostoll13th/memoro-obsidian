@@ -99,12 +99,10 @@ export default class MemoroPlugin extends Plugin {
     } });
     this.addCommand({ id: 'follow-note', name: 'Follow or stop following current note', callback: () => {
       const file = this.app.workspace.getActiveFile();
-      if (!file || file.extension !== 'md' || file.stat.size > 1024 * 1024) { new Notice('Open a Markdown note no larger than 1 MiB.'); return; }
-      void this.app.vault.read(file).then(text => {
-        if (this.unloaded || !this.connection || !this.follows || !this.registry || !this.observer || !this.outbox) return;
-        this.showModal(new FollowModal(this.app, file, text, this.connection, this.follows, this.registry, this.observer, this.outbox,
-          (noteId, approved) => { this.confirmedFiles.set(noteId, approved); refreshInventory(); }, () => [...this.propertyPaths].find(([, path]) => path === file.path)?.[0]));
-      }).catch(() => new Notice('Cannot read the saved note.'));
+      if (!file || file.extension !== 'md') { new Notice('Open a Markdown note.'); return; }
+      if (this.unloaded || !this.connection || !this.follows || !this.registry || !this.observer || !this.outbox) return;
+      this.showModal(new FollowModal(this.app, file, this.connection, this.follows, this.registry, this.observer, this.outbox,
+        (noteId, approved) => { this.confirmedFiles.set(noteId, approved); refreshInventory(); }, () => [...this.propertyPaths].find(([, path]) => path === file.path)?.[0]));
     } });
     this.registerEvent(this.app.vault.on('rename', (file, oldPath) => {
       try { this.registry?.rename(oldPath, file.path); this.follows?.renameHints(oldPath, file.path); } catch { new Notice('Memoro note identity needs explicit relinking. Reload the plugin before capturing.'); this.registry?.close(); }
@@ -126,7 +124,7 @@ export default class MemoroPlugin extends Plugin {
         const view = this.app.workspace.getActiveViewOfType(MarkdownView);
         if (!view || view.file !== file) { new Notice('Open this note in an editor and select a passage first.'); return; }
         previewCapture(view.editor, view, mode);
-      }));
+      }, this.observer));
     } });
     this.addCommand({ id: 'delivery-queue', name: 'Open delivery queue', callback: () => { if (this.outbox && this.registry) this.showModal(new OutboxModal(this.app, this.outbox, this.registry)); } });
     const statusBar = this.addStatusBarItem();

@@ -552,3 +552,36 @@ Protocol pins and device-state versions are unchanged. Permission-command receip
 reconciliation and broader status UX remain open; independent review and paired native
 qualification are pending. No native app, live vault, installation, distribution or
 release run.
+
+## Owner item 41 — permission recovery and visible status (2026-11-28)
+
+Implemented Producer reconciliation items 3–4. Individual Follow, stable-identity
+transition, explicit Stop and bulk approval use the same permission-command recovery
+owner. The exact pending command is replayed and a valid historical receipt is
+recorded in the existing FollowStore before the current enrollment GET. The receipt
+cannot authorize observation on its own. Current approval, connection session, local
+generation and file identity must still match. A stopped/superseded or changed grant
+remains inactive without adopting a replacement. A failed current query retains the
+acknowledged historical record; a failed permission command retains the pending
+intent. A confirmed absence after an uncertain Stop is shown separately from the
+unconfirmed command outcome. Explicit Stop no longer silently removes unsent queue
+tracking. Sent tracking remains receipt-first and immutable.
+
+The existing Follow modal opens with metadata-only permission status; saved Markdown
+is read only after explicit **Preview saved note** and checked again on fresh approval.
+Recover/discard pending permission tracking is explicit, including same-owner pending
+commands. **Verify approved permission and resume** checks the existing approval and
+local identity without creating a grant. **Refresh follow permission** is read-only
+in Follow and note status. Session-local current status is exact-grant/context-bound
+and shared with the matching queue row; it is retired on reconnect. A stopped old
+approval is retained even when an explicitly different-note capture proceeds after
+verified absence and all pending tracking has been resolved.
+
+Fast evidence: full `npm run check` passed 140 tests / 11 files, local pin checks,
+typecheck, lint and build. Final targeted refinement passed 69 follow/modal tests,
+typecheck, lint and build. Tests restore permission intent from disk,
+recover historical Follow and identity receipts after Stop/replacement, distinguish
+unconfirmed Stop from current absence, exercise unavailable/refused lookup and later
+retry, generation fences, explicit fresh approval and read-only UI actions. No
+protocol/schema/device-state format change. Native/paired acceptance and independent
+review remain pending. No live apps or vaults, installation, distribution or release.

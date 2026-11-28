@@ -14,8 +14,9 @@ export interface ObservationVerification {
 export class OutboxWorker {
   private observationAdmission: (command: ObservationCommand) => boolean = () => false;
   private verifyObservation: (command: ObservationCommand) => Promise<ObservationVerification> = async () => ({ current: () => false });
-  setObservationAdmission(check: typeof this.observationAdmission, verify: typeof this.verifyObservation): void {
-    this.observationAdmission = check; this.verifyObservation = verify; this.wake();
+  private observationPermissionMessage: (command: ObservationCommand) => string | undefined = () => undefined;
+  setObservationAdmission(check: typeof this.observationAdmission, verify: typeof this.verifyObservation, message: typeof this.observationPermissionMessage): void {
+    this.observationAdmission = check; this.verifyObservation = verify; this.observationPermissionMessage = message; this.wake();
   }
   private running = false;
   private storageFailed = false;
@@ -55,6 +56,10 @@ export class OutboxWorker {
     if (this.connection.state.phase !== 'connected' && entry.command.workspaceEpoch === owner?.workspaceEpoch && entry.command.connectionId === owner.connectionId) return this.messages.get(entry.command.commandId) ?? (entry.sent
       ? 'Outcome unknown — waiting for reconnection to check the saved command' : 'Waiting for reconnection to the saved workspace');
     if (!this.matches(entry)) return 'Previous workspace or connection — reconnect to the original owner, export or discard tracking';
+    if (entry.command.operation === 'observe_note') {
+      const permission = this.observationPermissionMessage(entry.command);
+      if (permission) return `${entry.sent ? 'Outcome unknown — observation paused' : 'Observation paused'}: ${permission}`;
+    }
     if (!entry.sent && entry.command.operation === 'observe_note' && !this.observationAdmission(entry.command) && !this.messages.has(entry.command.commandId))
       return 'Observation paused: confirm note identity and follow permission.';
     return this.messages.get(entry.command.commandId) ?? (entry.sent ? 'Outcome unknown — status check required' : 'Queued');

@@ -1,6 +1,6 @@
 import { getAllTags, MarkdownView, Modal, Notice, Setting, TFile, type App } from 'obsidian';
 import { randomUUID } from 'node:crypto';
-import type { ConnectionController } from './connection';
+import type { ConnectionController, ConnectionState } from './connection';
 import type { FollowStore } from './follow-store';
 import type { NoteRegistry } from './note-registry';
 import type { NoteObserver } from './note-observer';
@@ -12,7 +12,7 @@ export class BulkFollowModal extends Modal {
   private busy = false;
   private generation = 0;
   private preview: Preview[] = [];
-  private previewOwner: { connectionId: string | undefined; workspaceEpoch: string | undefined } | undefined;
+  private previewOwner: ConnectionState | undefined;
   constructor(app: App, private readonly connection: ConnectionController, private readonly follows: FollowStore,
     private readonly registry: NoteRegistry, private readonly observer: NoteObserver,
     private readonly confirmFile: (noteId: string, file: TFile) => void) { super(app); }
@@ -54,8 +54,8 @@ export class BulkFollowModal extends Modal {
         if (!size || size > 1024 * 1024 || bytes > 4 * 1024 * 1024) throw new Error('Approve non-empty notes, at most 1 MiB each and 4 MiB in total.');
         prepared.push({ file, path, text, ...(identity ? { noteId: identity.noteId } : {}), confirmed: !identity || identity.confirmed });
       }
-      if (previewOwner.connectionId !== this.connection.state.connectionId || previewOwner.workspaceEpoch !== this.connection.state.workspaceEpoch) throw new Error('Destination changed. Preview the selection again.');
-      this.previewOwner = { connectionId: previewOwner.connectionId, workspaceEpoch: previewOwner.workspaceEpoch };
+      if (previewOwner !== this.connection.state) throw new Error('Destination changed. Preview the selection again.');
+      this.previewOwner = previewOwner;
       this.preview = prepared;
       previewEl.createEl('p', { text: `${prepared.length} notes · ${bytes} bytes · Vault ${this.app.vault.getName()} · ${this.connection.state.workspaceLabel ?? 'Not connected'}` });
       for (const item of prepared) {
@@ -66,35 +66,40 @@ export class BulkFollowModal extends Modal {
     })))
       .addButton(button => button.setButtonText('Approve this set and follow').setCta().onClick(() => void run(async () => {
         const owner = this.connection.state; const generation = this.generation;
-        if (owner.connectionId !== this.previewOwner?.connectionId || owner.workspaceEpoch !== this.previewOwner?.workspaceEpoch) throw new Error('Destination changed after preview. Preview again.');
+        if (owner !== this.previewOwner) throw new Error('Destination changed after preview. Preview again.');
         if (owner.phase !== 'connected' || !owner.grantedScopes?.includes('observe') || !owner.capabilities?.includes('observe_note')) throw new Error('Pair with whole-note permission in both apps first.');
         if (!this.preview.length || this.preview.some(item => !item.confirmed)) throw new Error('Preview the set and confirm every existing note identity first.');
         // Validate the whole selected set before granting the first note. Changes during
         // delivery are independently checked again for each note; partial success is explicit.
         for (const item of this.preview) await this.validate(item);
-        let completed = 0;
+        let completed = 0; let paused = 0;
         for (const item of this.preview) {
           await this.validate(item);
           if (this.retired || generation !== this.generation) return;
+          if (owner !== this.connection.state) throw new Error(`${completed} notes verified; ${paused} paused. Destination changed. Reopen Follow.`);
+          if (this.follows.pending().some(pending => pending.path === item.path)) throw new Error('Resolve pending permission changes with individual Follow first.');
           const noteId = this.registry.enroll(item.path, item.noteId !== undefined);
           const existing = this.follows.list().find(record => record.enrollment.noteId === noteId);
           if (existing && (existing.connectionId !== owner.connectionId || existing.enrollment.workspaceEpoch !== owner.workspaceEpoch)) throw new Error(`${completed} notes followed. Relink previous-workspace notes individually.`);
           const command = { protocolVersion: 1 as const, operation: 'follow' as const, commandId: randomUUID(), connectionId: owner.connectionId!,
             workspaceEpoch: owner.workspaceEpoch!, noteId, identityMode: 'device_registry' as const };
           this.follows.prepare(command, item.path);
-          const enrollment = await this.connection.changeEnrollment(command);
+          const result = await this.observer.resolvePermission(command, noteId, () => !this.retired && generation === this.generation &&
+            this.registry.lookup(item.path)?.noteId === noteId && item.file.path === item.path && this.app.vault.getAbstractFileByPath(item.path) === item.file);
           if (this.retired || generation !== this.generation) return;
-          this.follows.confirm(command.commandId, enrollment); this.confirmFile(noteId, item.file); this.observer.changed(noteId); completed++;
+          if (result.canActivate()) { this.confirmFile(noteId, item.file); this.observer.changed(noteId); completed++; }
+          else paused++;
           // Never reapprove already completed rows from this stale preview.
           item.noteId = noteId;
         }
-        new Notice(`${completed} notes followed. Delivery status is available in the queue.`); this.close();
+        new Notice(`${completed} notes verified for following; ${paused} paused. Check individual Follow for permission status and the queue for delivery.`); this.close();
       })));
     this.contentEl.createEl('p', { text: 'If an operation fails partway, completed notes remain followed. Reopen individual Follow to recover any pending permission reply; never assume the whole set was rolled back.' });
   }
   private async validate(item: Preview): Promise<void> {
     if (item.file.path !== item.path || this.app.vault.getAbstractFileByPath(item.path) !== item.file || this.registry.lookup(item.path)?.noteId !== item.noteId) throw new Error('A selected note changed identity. Reopen the preview.');
     const saved = await this.app.vault.read(item.file);
+    if (item.file.path !== item.path || this.app.vault.getAbstractFileByPath(item.path) !== item.file || this.registry.lookup(item.path)?.noteId !== item.noteId) throw new Error('A selected note changed identity. Reopen the preview.');
     const editor = this.app.workspace.getActiveViewOfType(MarkdownView);
     if (saved !== item.text || (editor?.file === item.file && editor.editor.getValue() !== saved)) throw new Error('A selected note changed or has unsaved edits. Save and preview again.');
   }
