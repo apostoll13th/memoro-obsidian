@@ -65,6 +65,7 @@ it.each([false, true])('observes confirmed text, fences late reads and reconcile
   const connection = new ConnectionController({ request: async (url, _method, body) => {
     if (url.endsWith('/v1/info')) return { status: 200, body: { protocolVersion: 1, workspaceEpoch: f.workspaceEpoch, workspaceLabel: 'Test', capabilities: ['observe_note', 'status'] } };
     if (url.endsWith('/v1/pair')) return { status: 200, body: { protocolVersion: 1, workspaceEpoch: f.workspaceEpoch, connectionId: f.connectionId, token: 'a'.repeat(43), grantedScopes: ['capture', 'status', 'observe'] } };
+    if (url.includes('/v1/enrollments/')) return { status: 200, body: f.enrollment };
     if (url.includes('/v1/origins/')) { originReads++; return { status: 200, body: null }; }
     if (url.endsWith('/v1/commands')) { delivered.push(body); const command = body as ObsidianCommand;
       return { status: 200, body: { commandId: command.commandId, workspaceEpoch: command.workspaceEpoch,
@@ -82,7 +83,8 @@ it.each([false, true])('observes confirmed text, fences late reads and reconcile
   permitted = true; observer.changed(f.noteId);
   let release!: () => void;
   read = () => new Promise(resolve => { release = () => resolve({ text: '# Old', title: 'Note', path: 'Note.md' }); });
-  const pending = observer.flush(); observer.changed(f.noteId); release(); await pending;
+  const pending = observer.flush(); await vi.waitFor(() => expect(reader).toHaveBeenCalled());
+  observer.changed(f.noteId); release(); await pending;
   expect(f.store.list()).toEqual([]);
   read = async () => ({ text: '# Latest', title: 'Note', path: 'Note.md' });
   await observer.flush(); await vi.waitFor(() => expect(delivered).toHaveLength(1));
@@ -210,6 +212,7 @@ it('retains dirty observations through BUSY and resumes them without another vau
       workspaceLabel: 'Test', capabilities: ['observe_note', 'status'] } };
     if (url.endsWith('/v1/pair')) return { status: 200, body: { protocolVersion: 1, workspaceEpoch: f.workspaceEpoch,
       connectionId: f.connectionId, token: 'a'.repeat(43), grantedScopes: ['capture', 'status', 'observe'] } };
+    if (url.includes('/v1/enrollments/')) return { status: 200, body: f.enrollment };
     if (url.includes('/v1/origins/')) {
       origins++;
       return origins === 1 ? { status: 503, body: { code: 'BUSY', message: 'Request limit', retryable: true } }
@@ -270,4 +273,190 @@ it('refuses replacing a note while uncertain delivery or a different workspace o
     changeEnrollment } as unknown as ConnectionController;
   await expect(retireReplacedNote(f.noteId, f.follows, empty, other)).rejects.toThrow('original workspace');
   expect(f.follows.list()).toHaveLength(1);
+});
+
+function observerFixture(debounceMs = 60000) {
+  const f = fixture();
+  const active = new Map<string, unknown>([[f.noteId, f.enrollment]]);
+  const requests: string[] = [];
+  const enrollmentResponse = vi.fn(async (noteId: string) => ({ status: 200, body: active.get(noteId) ?? null }));
+  const connection = new ConnectionController({ request: async (url, method, body) => {
+    const path = new URL(url).pathname;
+    requests.push(`${method} ${path}`);
+    if (path === '/v1/info') return { status: 200, body: { protocolVersion: 1, workspaceEpoch: f.workspaceEpoch,
+      workspaceLabel: 'Test', capabilities: ['observe_note', 'capture_selection', 'status'] } };
+    if (path === '/v1/pair') return { status: 200, body: { protocolVersion: 1, workspaceEpoch: f.workspaceEpoch,
+      connectionId: f.connectionId, token: 'a'.repeat(43), grantedScopes: ['capture', 'status', 'observe'] } };
+    if (path.startsWith('/v1/enrollments/')) return enrollmentResponse(path.split('/').at(-1)!);
+    if (path.startsWith('/v1/origins/')) return { status: 200, body: null };
+    if (path === '/v1/commands') {
+      const command = body as ObsidianCommand;
+      return { status: 200, body: { commandId: command.commandId, workspaceEpoch: command.workspaceEpoch,
+        sourceId: randomUUID(), sourceVersionId: randomUUID(), documentId: null } };
+    }
+    throw new Error(`Unexpected request ${method} ${path}`);
+  } }, { installationId: randomUUID(), vaultId: f.vaultId });
+  const worker = new OutboxWorker(f.store, connection, []);
+  const read = vi.fn(async () => ({ text: '# Saved', path: 'Note.md', title: 'Note' }));
+  const permitted = vi.fn(() => true);
+  const observer = new NoteObserver(f.follows, connection, worker, {
+    permitted, read: record => { requests.push(`read ${record.enrollment.noteId}`); return read(); },
+  }, debounceMs);
+  cleanups.push(() => { observer.dispose(); worker.dispose(); connection.dispose(); });
+  const connect = () => connection.connect('http://127.0.0.1:5555', 'a'.repeat(32), true);
+  return { ...f, active, requests, enrollmentResponse, connection, worker, read, permitted, observer, connect };
+}
+
+it('queries the current enrollment before every automatic saved-text read', async () => {
+  const f = observerFixture();
+  await f.observer.flush();
+  expect(f.read).not.toHaveBeenCalled();
+  await f.connect(); await f.observer.flush();
+  await vi.waitFor(() => expect(f.store.hasDeliveredObservation(f.observation)).toBe(true));
+  f.observer.changed(f.noteId); await f.observer.flush();
+  expect(f.requests.filter(request => request.includes(f.noteId))).toEqual([
+    `GET /v1/enrollments/${f.noteId}`, `read ${f.noteId}`, `GET /v1/origins/${f.noteId}`,
+    `GET /v1/enrollments/${f.noteId}`, `read ${f.noteId}`,
+  ]);
+  expect(f.requests.filter(request => request === 'POST /v1/commands')).toHaveLength(1);
+});
+
+it.each(['stopped', 'replaced', 'revision', 'mode'] as const)('pauses %s permission without adopting it or reading, while another followed note works', async kind => {
+  const f = observerFixture();
+  const remote = kind === 'stopped' ? null : kind === 'replaced' ? { ...f.enrollment, id: randomUUID() }
+    : kind === 'revision' ? { ...f.enrollment, revision: 2 } : { ...f.enrollment, identityMode: 'frontmatter' };
+  f.active.set(f.noteId, remote);
+  const otherId = randomUUID();
+  const otherEnrollment = { ...f.enrollment, id: randomUUID(), noteId: otherId };
+  const otherCommand = { ...f.command, noteId: otherId, commandId: randomUUID() };
+  f.follows.prepare(otherCommand, 'Other.md'); f.follows.confirm(otherCommand.commandId, otherEnrollment);
+  f.active.set(otherId, otherEnrollment);
+  const before = f.follows.list();
+  await f.connect(); await f.observer.flush();
+  await vi.waitFor(() => expect(f.store.list()).toHaveLength(0));
+  expect(f.requests.filter(request => request.startsWith('read '))).toEqual([`read ${otherId}`]);
+  expect(f.observer.state(f.noteId)).toMatch(kind === 'stopped' || kind === 'replaced' ? /stopped or superseded/ : /permission changed/);
+  expect(f.follows.list()).toEqual(before);
+  expect(f.requests.filter(request => request.startsWith('POST '))).toEqual(['POST /v1/pair', 'POST /v1/commands']);
+});
+
+it('rechecks after same-owner reconnect and resumes only with a fresh explicit local follow', async () => {
+  const f = observerFixture();
+  await f.connect(); await f.observer.flush();
+  await vi.waitFor(() => expect(f.store.hasDeliveredObservation(f.observation)).toBe(true));
+  f.connection.waitForReconnect();
+  f.active.set(f.noteId, null);
+  f.observer.changed(f.noteId); await f.observer.flush();
+  expect(f.read).toHaveBeenCalledTimes(1);
+  expect(await f.connection.reconnect()).toBe(true);
+  await f.observer.flush();
+  expect(f.read).toHaveBeenCalledTimes(1);
+  expect(f.observer.state(f.noteId)).toContain('stopped or superseded');
+  const replacement = { ...f.enrollment, id: randomUUID() };
+  f.active.set(f.noteId, replacement); f.observer.changed(f.noteId); await f.observer.flush();
+  expect(f.read).toHaveBeenCalledTimes(1);
+  const command = { ...f.command, commandId: randomUUID() };
+  f.follows.prepare(command, 'Note.md'); f.follows.confirm(command.commandId, replacement);
+  f.observer.changed(f.noteId); await f.observer.flush();
+  expect(f.read).toHaveBeenCalledTimes(2);
+  await vi.waitFor(() => expect(f.store.hasDeliveredObservation({ ...f.observation, enrollmentId: replacement.id })).toBe(true));
+});
+
+it.each(['invalid', 'foreign', 'denied', 'unauthorized', 'refused'] as const)('pauses on %s enrollment lookup without claiming remote stop', async kind => {
+  const f = observerFixture();
+  if (kind === 'refused') f.enrollmentResponse.mockRejectedValueOnce(Object.assign(new Error('Connection refused'), { code: 'ECONNREFUSED' }));
+  else if (kind === 'invalid') f.enrollmentResponse.mockResolvedValueOnce({ status: 200, body: {} });
+  else if (kind === 'foreign') f.enrollmentResponse.mockResolvedValueOnce({ status: 200, body: { ...f.enrollment, vaultId: randomUUID() } });
+  else f.enrollmentResponse.mockResolvedValueOnce({ status: kind === 'denied' ? 403 : 401,
+    body: { code: kind === 'denied' ? 'SCOPE_DENIED' : 'UNAUTHORIZED', message: 'Denied', retryable: false } });
+  await f.connect(); await f.observer.flush();
+  expect(f.read).not.toHaveBeenCalled();
+  expect(f.store.list()).toEqual([]);
+  expect(f.observer.state(f.noteId)).toMatch(/verify|verified/);
+  expect(f.observer.state(f.noteId)).not.toMatch(/stopped|superseded/);
+  expect(f.follows.list()[0]?.enrollment).toEqual(f.enrollment);
+  if (kind === 'refused') expect(await f.connection.reconnect()).toBe(true);
+  if (kind === 'unauthorized') expect(await f.connect()).toBe(true);
+  await f.observer.flush();
+  expect(f.read).toHaveBeenCalledTimes(1);
+});
+
+it('fences an enrollment lookup whose local approved identity changed while awaiting its reply', async () => {
+  const f = observerFixture();
+  let release!: () => void;
+  f.enrollmentResponse.mockImplementationOnce(() => new Promise(resolve => {
+    release = () => resolve({ status: 200, body: f.enrollment });
+  }));
+  await f.connect(); const pass = f.observer.flush();
+  const replacement = { ...f.enrollment, revision: 2, identityMode: 'frontmatter' as const };
+  const command = { protocolVersion: 1 as const, operation: 'identity' as const, commandId: randomUUID(),
+    connectionId: f.connectionId, workspaceEpoch: f.workspaceEpoch, enrollmentId: f.enrollment.id,
+    expectedRevision: 1, identityMode: 'frontmatter' as const };
+  f.follows.prepare(command, 'Note.md'); f.follows.confirm(command.commandId, replacement);
+  release(); await pass;
+  expect(f.read).not.toHaveBeenCalled();
+  expect(f.store.list()).toEqual([]);
+  f.active.set(f.noteId, replacement); f.observer.changed(f.noteId); await f.observer.flush();
+  expect(f.read).toHaveBeenCalledTimes(1);
+});
+
+it('retires a verified read when the same owner reconnects before the snapshot returns', async () => {
+  const f = observerFixture();
+  let release!: () => void;
+  f.read.mockImplementationOnce(() => new Promise(resolve => {
+    release = () => resolve({ text: '# Stale snapshot', title: 'Note', path: 'Note.md' });
+  }));
+  await f.connect(); const pass = f.observer.flush();
+  await vi.waitFor(() => expect(f.read).toHaveBeenCalled());
+  f.connection.waitForReconnect(); f.active.set(f.noteId, null);
+  expect(await f.connection.reconnect()).toBe(true);
+  release(); await pass;
+  expect(f.store.list()).toEqual([]);
+  expect(f.requests.filter(request => request === `GET /v1/origins/${f.noteId}`)).toEqual([]);
+  await f.observer.flush();
+  expect(f.read).toHaveBeenCalledTimes(1);
+  expect(f.observer.state(f.noteId)).toContain('stopped or superseded');
+});
+
+it('continues 100 followed notes through the shared request budget without another saved edit', async () => {
+  vi.useFakeTimers();
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => Date.now());
+  try {
+    const f = observerFixture(750);
+    for (let index = 1; index < 100; index++) {
+      const noteId = randomUUID();
+      const enrollment = { ...f.enrollment, noteId, id: randomUUID() };
+      const command = { ...f.command, noteId, commandId: randomUUID() };
+      f.follows.prepare(command, `Note-${index}.md`); f.follows.confirm(command.commandId, enrollment);
+      f.active.set(noteId, enrollment);
+    }
+    await f.connect();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(f.read.mock.calls.length).toBeGreaterThan(0);
+    expect(f.read.mock.calls.length).toBeLessThan(100);
+    await vi.advanceTimersByTimeAsync(300_000);
+    const reads = f.requests.filter(request => request.startsWith('read '));
+    expect(new Set(reads).size).toBe(100);
+    expect(f.requests.filter(request => request === 'POST /v1/commands')).toHaveLength(100);
+    expect(f.store.list()).toHaveLength(0);
+  } finally { clock.mockRestore(); vi.useRealTimers(); }
+});
+
+it('preserves manual capture and existing unsent tracking after a verified remote stop', async () => {
+  const f = observerFixture();
+  f.active.set(f.noteId, null);
+  await f.connect();
+  f.store.enqueueObservation(f.observation);
+  await f.observer.flush();
+  expect(f.read).not.toHaveBeenCalled();
+  expect(f.store.list()[0]).toMatchObject({ command: f.observation, sent: false });
+  // Queue delivery reconciliation is a separate slice; explicitly cancel this
+  // unsent observation before testing the normal manual capture entry point.
+  f.store.cancelUnsent(f.observation.commandId);
+  const capture: ObsidianCommand = { protocolVersion: 1, operation: 'capture_selection', commandId: randomUUID(),
+    connectionId: f.connectionId, workspaceEpoch: f.workspaceEpoch, origin: f.observation.origin,
+    baseVersionId: null, snapshot: 'Selected', selection: { start: 0, end: 8, exact: 'Selected' } };
+  f.worker.enqueue(capture);
+  await vi.waitFor(() => expect(f.store.list()[0]?.receipt?.commandId).toBe(capture.commandId));
+  expect(f.read).not.toHaveBeenCalled();
 });

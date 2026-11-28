@@ -496,3 +496,27 @@ types/lint and both architecture passes (/tmp/r4-main-check.log).
 Pair: Memoro bb6a55e; plugin implementation 35fd628. Final metadata commit and candidate
 record full immutable SHAs; upstream pins and archive checksums are verified separately.
 Implemented; native pending. Stop for owner review. No native/T190/T196, push or public release.
+
+## Owner item 41 — automatic observer reconciliation (2026-11-28)
+
+Implemented producer reconciliation item 1 of Memoro's
+`docs/04-planning/OBSIDIAN_FOLLOW_MANAGEMENT_DESIGN.md`. Each automatic saved-text
+read first queries the existing active-enrollment GET, including after reconnect
+and for unchanged delivered text. The active enrollment must match the locally
+approved vault, note, epoch, ID, revision and identity mode. Only the current
+connection session, local generation, current FollowStore record and file identity
+may proceed after the GET, saved read or origin lookup. A stopped/superseded or
+changed permission pauses observation without changing local approval or adopting
+new grants. Unavailable/invalid responses retain dirty work for retry via existing
+observer events or reconnect. The shared request budget and BUSY continuation are
+preserved. Explicit capture and Follow approval remain available.
+
+Fast evidence: focused follow suite 29 tests; full `npm run check` 102 tests / 10
+files, local protocol hashes, typecheck, lint and build pass. A fake-clock
+100-note observer pass finishes across existing request-budget windows. The
+observer does not edit existing unsent or sent tracking when permission is absent.
+The next slice must reconcile queued observation delivery independently, including
+status-first handling of sent commands; the current queue admission callback is
+still local-only. Permission-command receipt reconciliation and broader status UX
+remain open. No native Obsidian, live vault, install, distribution or release run;
+paired item 41 acceptance and native gates remain pending.
