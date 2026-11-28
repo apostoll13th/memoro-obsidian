@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { RequestDeferred, type ConnectionController, type ConnectionState } from './connection';
 import type { FollowRecord, FollowStore } from './follow-store';
-import type { OutboxWorker } from './outbox-worker';
-import { obsidianCommandSchema } from './protocol-v1';
+import type { ObservationVerification, OutboxWorker } from './outbox-worker';
+import { obsidianCommandSchema, type ObsidianCommand } from './protocol-v1';
 
 export interface ObservationReader {
   /** Current-session identity/complete uniqueness proof, never a path-only guess. */
@@ -23,10 +23,7 @@ export class NoteObserver {
   private readonly unsubscribeQueue: () => void;
   constructor(private readonly follows: FollowStore, private readonly connection: ConnectionController,
     private readonly outbox: OutboxWorker, private readonly reader: ObservationReader, private readonly debounceMs = 750) {
-    this.outbox.setObservationAdmission(command => {
-      const record = this.follows.list().find(item => item.enrollment.id === command.enrollmentId);
-      return !!record && this.permitted(record) && this.reader.permitted(record);
-    });
+    this.outbox.setObservationAdmission(command => !!this.approvedObservation(command), command => this.verifyObservation(command));
     this.unsubscribe = connection.subscribe(state => {
       if (state.phase === 'connected') { this.messages.clear(); this.reconcile(); }
     });
@@ -40,7 +37,7 @@ export class NoteObserver {
   reconcile(): void { for (const record of this.follows.list()) this.dirty.add(record.enrollment.noteId); this.schedule(); }
   dispose(): void { this.retired = true; this.generation++; clearTimeout(this.timer); this.unsubscribe(); this.unsubscribeQueue(); this.follows.close(); }
   private permitted(record: FollowRecord): boolean {
-    return this.follows.available() && this.connection.state.phase === 'connected' &&
+    return !this.retired && this.follows.available() && this.connection.state.phase === 'connected' &&
       record.enrollment.lifecycle === 'active' && record.connectionId === this.connection.state.connectionId &&
       record.enrollment.workspaceEpoch === this.connection.state.workspaceEpoch &&
       !this.follows.pending().some(item => item.command.operation !== 'follow' && item.command.enrollmentId === record.enrollment.id);
@@ -50,6 +47,30 @@ export class NoteObserver {
     return !this.retired && owner === this.connection.state && generation === this.generation &&
       !!latest && latest.connectionId === record.connectionId && latest.path === record.path &&
       matchesEnrollment(record.enrollment, latest.enrollment) && this.permitted(latest) && this.reader.permitted(latest);
+  }
+  private approvedObservation(command: Extract<ObsidianCommand, { operation: 'observe_note' }>): FollowRecord | undefined {
+    const record = this.follows.list().find(item => item.enrollment.noteId === command.origin.noteId);
+    if (record && record.connectionId === command.connectionId && record.enrollment.id === command.enrollmentId &&
+      record.enrollment.vaultId === command.origin.vaultId && record.enrollment.workspaceEpoch === command.workspaceEpoch &&
+      record.enrollment.identityMode === command.origin.identityMode && this.permitted(record) && this.reader.permitted(record)) return record;
+    return undefined;
+  }
+  private async verifyObservation(command: Extract<ObsidianCommand, { operation: 'observe_note' }>): Promise<ObservationVerification> {
+    const record = this.approvedObservation(command);
+    if (!record) return { current: () => false };
+    const owner = this.connection.state;
+    const generation = this.generation;
+    const current = () => this.current(record, owner, generation);
+    try {
+      const active = await this.connection.enrollment(command.origin.noteId);
+      const mismatch = enrollmentMismatch(record.enrollment, active);
+      if (mismatch === 'stopped') return { current, pause: 'Follow permission stopped or superseded in Memoro. Keep, export or discard this saved operation.' };
+      if (mismatch === 'changed') return { current, pause: 'Follow permission changed. Confirm note identity before retrying.' };
+      return { current };
+    } catch (error) {
+      if (error instanceof RequestDeferred) throw error;
+      return { current, pause: 'Follow permission could not be verified. Retry when Memoro is available.' };
+    }
   }
   private schedule(): void {
     if (this.running) { this.rerun = true; return; }
@@ -82,13 +103,11 @@ export class NoteObserver {
         try {
           const active = await withinPass(() => this.connection.enrollment(noteId), started);
           if (!this.current(record, session, generation)) continue;
-          if (active && active.lifecycle !== 'active') throw new Error('Invalid active enrollment response.');
-          if (!active || active.id !== record.enrollment.id) {
-            this.messages.set(noteId, 'Paused: follow permission stopped or superseded in Memoro. Approve Follow again to resume.');
-            this.dirty.delete(noteId); continue;
-          }
-          if (!matchesEnrollment(record.enrollment, active)) {
-            this.messages.set(noteId, 'Paused: follow permission changed. Confirm note identity and Follow again.');
+          const mismatch = enrollmentMismatch(record.enrollment, active);
+          if (mismatch) {
+            this.messages.set(noteId, mismatch === 'stopped'
+              ? 'Paused: follow permission stopped or superseded in Memoro. Approve Follow again to resume.'
+              : 'Paused: follow permission changed. Confirm note identity and Follow again.');
             this.dirty.delete(noteId); continue;
           }
           pending = this.outbox.store.list().filter(item => !item.receipt && item.command.origin.noteId === noteId);
@@ -101,7 +120,10 @@ export class NoteObserver {
           if (!this.current(record, session, generation)) continue;
           const origin = { vaultId: record.enrollment.vaultId, noteId, identityMode: record.enrollment.identityMode,
             title: snapshot.title, pathHint: snapshot.path };
-          if (pending.length === 0 && this.outbox.store.hasDeliveredObservation({
+          const pendingCurrentGrant = pending.some(item => item.command.operation === 'observe_note' &&
+            item.command.connectionId === record.connectionId && item.command.workspaceEpoch === record.enrollment.workspaceEpoch &&
+            item.command.enrollmentId === record.enrollment.id && item.command.origin.identityMode === record.enrollment.identityMode);
+          if (!pendingCurrentGrant && this.outbox.store.hasDeliveredObservation({
             connectionId: record.connectionId, workspaceEpoch: record.enrollment.workspaceEpoch,
             enrollmentId: record.enrollment.id, origin, snapshot: snapshot.text,
           })) { this.dirty.delete(noteId); this.messages.set(noteId, 'Saved in Memoro'); continue; }
@@ -143,6 +165,13 @@ function matchesEnrollment(approved: FollowRecord['enrollment'], active: FollowR
   return active.lifecycle === 'active' && approved.id === active.id && approved.vaultId === active.vaultId &&
     approved.noteId === active.noteId && approved.workspaceEpoch === active.workspaceEpoch &&
     approved.revision === active.revision && approved.identityMode === active.identityMode;
+}
+
+function enrollmentMismatch(approved: FollowRecord['enrollment'], active: FollowRecord['enrollment'] | null): 'stopped' | 'changed' | undefined {
+  if (active && active.lifecycle !== 'active') throw new Error('Invalid active enrollment response.');
+  if (!active || active.id !== approved.id) return 'stopped';
+  if (!matchesEnrollment(approved, active)) return 'changed';
+  return undefined;
 }
 
 async function withinPass<T>(work: () => Promise<T>, started: number): Promise<T> {

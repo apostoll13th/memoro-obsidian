@@ -5,9 +5,18 @@ import type { ObsidianCommand } from './protocol-v1';
 import type { OutboxStore} from './outbox';
 import { type OutboxEntry } from './outbox';
 
+type ObservationCommand = Extract<ObsidianCommand, { operation: 'observe_note' }>;
+export interface ObservationVerification {
+  current(): boolean;
+  pause?: string;
+}
+
 export class OutboxWorker {
-  private observationAdmission: (command: Extract<ObsidianCommand, { operation: 'observe_note' }>) => boolean = () => false;
-  setObservationAdmission(check: typeof this.observationAdmission): void { this.observationAdmission = check; }
+  private observationAdmission: (command: ObservationCommand) => boolean = () => false;
+  private verifyObservation: (command: ObservationCommand) => Promise<ObservationVerification> = async () => ({ current: () => false });
+  setObservationAdmission(check: typeof this.observationAdmission, verify: typeof this.verifyObservation): void {
+    this.observationAdmission = check; this.verifyObservation = verify; this.wake();
+  }
   private running = false;
   private storageFailed = false;
   private disposed = false;
@@ -15,6 +24,7 @@ export class OutboxWorker {
   private readonly attempts = new Map<string, number>();
   private readonly rejected = new Set<string>();
   private readonly paused = new Set<string>();
+  private readonly pausedObservations = new Set<string>();
   private readonly messages = new Map<string, string>();
   private readonly listeners = new Set<() => void>();
   private readonly unsubscribe: () => void;
@@ -23,10 +33,13 @@ export class OutboxWorker {
     let previous = connection.state.phase;
     this.unsubscribe = connection.subscribe(state => {
       try {
-        if (state.phase === 'connected') this.store.rememberOwner({ connectionId: state.connectionId!, workspaceEpoch: state.workspaceEpoch!,
-          workspaceLabel: state.workspaceLabel!, capabilities: [...state.capabilities ?? []] as OutboxOwner['capabilities'],
-          grantedScopes: [...state.grantedScopes ?? ['capture', 'status']] as NonNullable<OutboxOwner['grantedScopes']> });
-        else if (state.phase === 'disconnected' && previous !== 'disconnected') this.store.rememberOwner(null);
+        if (state.phase === 'connected') {
+          for (const id of this.pausedObservations) this.messages.delete(id);
+          this.pausedObservations.clear();
+          this.store.rememberOwner({ connectionId: state.connectionId!, workspaceEpoch: state.workspaceEpoch!,
+            workspaceLabel: state.workspaceLabel!, capabilities: [...state.capabilities ?? []] as OutboxOwner['capabilities'],
+            grantedScopes: [...state.grantedScopes ?? ['capture', 'status']] as NonNullable<OutboxOwner['grantedScopes']> });
+        } else if (state.phase === 'disconnected' && previous !== 'disconnected') this.store.rememberOwner(null);
       } catch { this.storageFailed = true; }
       previous = state.phase; this.wake(); this.changed();
     });
@@ -42,20 +55,28 @@ export class OutboxWorker {
     if (this.connection.state.phase !== 'connected' && entry.command.workspaceEpoch === owner?.workspaceEpoch && entry.command.connectionId === owner.connectionId) return this.messages.get(entry.command.commandId) ?? (entry.sent
       ? 'Outcome unknown — waiting for reconnection to check the saved command' : 'Waiting for reconnection to the saved workspace');
     if (!this.matches(entry)) return 'Previous workspace or connection — reconnect to the original owner, export or discard tracking';
+    if (!entry.sent && entry.command.operation === 'observe_note' && !this.observationAdmission(entry.command) && !this.messages.has(entry.command.commandId))
+      return 'Observation paused: confirm note identity and follow permission.';
     return this.messages.get(entry.command.commandId) ?? (entry.sent ? 'Outcome unknown — status check required' : 'Queued');
   }
   openResult(entry: OutboxEntry): Promise<void> { return this.connection.openResult(entry.command); }
   discardTracking(id: string): void {
     this.store.discardTracking(id, this.rejected.has(id));
-    this.rejected.delete(id); this.paused.delete(id); this.messages.delete(id); this.wake(); this.changed();
+    this.rejected.delete(id); this.paused.delete(id); this.pausedObservations.delete(id); this.messages.delete(id); this.wake(); this.changed();
   }
-  retry(id: string): void { this.rejected.delete(id); this.paused.delete(id); this.attempts.delete(id);
+  retry(id: string): void { this.rejected.delete(id); this.paused.delete(id);
+    if (this.pausedObservations.delete(id)) this.messages.delete(id);
+    this.attempts.delete(id);
     if (this.connection.canReconnect) void this.connection.reconnect().then(() => this.wake());
     else this.wake();
   }
   wake(): void {
     if (this.disposed || this.storageFailed || this.running || this.timer || this.connection.state.phase !== 'connected') return;
-    const entry = this.store.list().find(item => !item.receipt && !this.store.waitingForFirstCapture(item) && !this.paused.has(item.command.commandId) && this.matches(item) &&
+    const entries = this.store.list();
+    for (const id of this.pausedObservations) if (!entries.some(item => item.command.commandId === id && !item.receipt)) {
+      this.pausedObservations.delete(id); this.messages.delete(id);
+    }
+    const entry = entries.find(item => !item.receipt && !this.store.waitingForFirstCapture(item) && !this.paused.has(item.command.commandId) && !this.pausedObservations.has(item.command.commandId) && this.matches(item) &&
       (item.sent || (this.connection.state.capabilities?.includes(item.command.operation) &&
         (item.command.operation !== 'observe_note' || this.observationAdmission(item.command)))));
     if (!entry) { this.changed(); return; }
@@ -66,6 +87,10 @@ export class OutboxWorker {
     return entry.command.workspaceEpoch === this.connection.state.workspaceEpoch &&
       entry.command.connectionId === this.connection.state.connectionId;
   }
+  private pauseObservation(entry: OutboxEntry, reason: string): void {
+    this.pausedObservations.add(entry.command.commandId);
+    this.messages.set(entry.command.commandId, `${entry.sent ? 'Outcome unknown — observation paused' : 'Observation paused'}: ${reason}`);
+  }
   async checkStatus(id: string): Promise<void> {
     if (this.disposed || this.running || this.timer) throw new Error('Queue is busy; wait for the current request.');
     const entry = this.store.list().find(item => item.command.commandId === id);
@@ -73,9 +98,9 @@ export class OutboxWorker {
     this.running = true;
     try {
       const status = await this.connection.commandStatus(entry.command);
-      if (this.disposed) return;
+      if (this.disposed || !this.store.isPending(entry)) return;
       if (status.kind === 'committed') this.store.acknowledge(id, status.receipt);
-      else this.messages.set(id, 'No receipt yet. A previously sent request may still commit; retry preserves its identity.');
+      else if (!this.pausedObservations.has(id)) this.messages.set(id, 'No receipt yet. A previously sent request may still commit; retry preserves its identity.');
     } finally { this.running = false; if (!this.disposed) this.changed(); }
   }
   dispose(): void {
@@ -84,19 +109,33 @@ export class OutboxWorker {
   }
   private async run(entry: OutboxEntry): Promise<void> {
     const id = entry.command.commandId;
+    const session = this.connection.state;
     let firstDelivery = false;
     try {
       this.store.assertWritable();
       if (entry.sent) {
         const status = await this.connection.commandStatus(entry.command);
-        if (this.disposed) return;
+        if (this.disposed || !this.store.isPending(entry)) return;
         if (status.kind === 'committed') { this.store.acknowledge(id, status.receipt); return; }
+        if (session !== this.connection.state) return;
       }
       if (!this.connection.state.capabilities?.includes(entry.command.operation)) {
         this.paused.add(id); this.messages.set(id, 'Memoro does not yet support this operation. Check status or retry after upgrading.'); return;
       }
-      if (entry.command.operation === 'observe_note' && !this.observationAdmission(entry.command)) {
-        this.paused.add(id); this.messages.set(id, 'Observation paused: confirm note identity and follow permission.'); return;
+      if (entry.command.operation === 'observe_note') {
+        if (!this.observationAdmission(entry.command)) {
+          this.pauseObservation(entry, 'Confirm note identity and follow permission.'); return;
+        }
+        const proof = await this.verifyObservation(entry.command);
+        if (this.disposed || !this.store.isPending(entry)) return;
+        if (session !== this.connection.state) {
+          if (this.connection.state.phase !== 'connected' && this.matches(entry)) this.messages.set(id, entry.sent
+            ? 'Outcome unknown — reconnect to check the same saved command before retrying.'
+            : 'Observation paused: reconnect to verify follow permission.');
+          return;
+        }
+        if (!proof.current()) return;
+        if (proof.pause) { this.pauseObservation(entry, proof.pause); return; }
       }
       // Migration-cleared evidence is not known absence. Resolve a legacy unsent
       // null base against the server; never rewrite an uncertain already-sent body.
@@ -113,10 +152,12 @@ export class OutboxWorker {
       }
       // Durable uncertainty marker precedes every first POST, even a synchronous failure.
       this.store.markSent(id);
-      this.messages.set(id, 'Sending — result not yet confirmed'); this.changed();
+      this.messages.set(id, 'Sending — result not yet confirmed');
       firstDelivery = !entry.sent;
-      const receipt = await this.connection.deliver(entry.command);
-      if (!this.disposed) this.store.acknowledge(id, receipt);
+      const delivery = this.connection.deliver(entry.command);
+      this.changed();
+      const receipt = await delivery;
+      if (!this.disposed && this.store.isPending({ ...entry, sent: true })) this.store.acknowledge(id, receipt);
     } catch (error) {
       if (this.disposed) return;
       if (firstDelivery && error instanceof ProtocolFailure && error.receivedResponse && !error.retryable) {
@@ -144,7 +185,7 @@ export class OutboxWorker {
     } finally {
       this.running = false;
       if (!this.disposed && !this.store.list().some(item => item.command.commandId === id)) {
-        this.attempts.delete(id); this.paused.delete(id); this.messages.delete(id);
+        this.attempts.delete(id); this.paused.delete(id); this.pausedObservations.delete(id); this.messages.delete(id);
       }
       if (!this.disposed) { this.changed(); this.wake(); }
     }

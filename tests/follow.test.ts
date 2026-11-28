@@ -275,22 +275,31 @@ it('refuses replacing a note while uncertain delivery or a different workspace o
   expect(f.follows.list()).toHaveLength(1);
 });
 
-function observerFixture(debounceMs = 60000) {
-  const f = fixture();
-  const active = new Map<string, unknown>([[f.noteId, f.enrollment]]);
+function observerFixture(debounceMs = 60000, persist?: (initial: ReturnType<typeof fixture>) => void) {
+  const initial = fixture();
+  persist?.(initial);
+  initial.store.close(); initial.follows.close();
+  const f = { ...initial, store: new OutboxStore(initial.directory, initial.vaultId), follows: new FollowStore(initial.directory, initial.vaultId) };
+  const active = new Map<string, unknown>(f.follows.list().map(record => [record.enrollment.noteId, record.enrollment]));
   const requests: string[] = [];
+  const posted: ObsidianCommand[] = [];
+  let pairedConnectionId: string = f.connectionId;
   const enrollmentResponse = vi.fn(async (noteId: string) => ({ status: 200, body: active.get(noteId) ?? null }));
+  const statusResponse = vi.fn(async (commandId: string): Promise<{ status: number; body: unknown }> => ({ status: 200,
+    body: { kind: 'unknown', commandId, workspaceEpoch: f.workspaceEpoch } }));
   const connection = new ConnectionController({ request: async (url, method, body) => {
     const path = new URL(url).pathname;
     requests.push(`${method} ${path}`);
     if (path === '/v1/info') return { status: 200, body: { protocolVersion: 1, workspaceEpoch: f.workspaceEpoch,
       workspaceLabel: 'Test', capabilities: ['observe_note', 'capture_selection', 'status'] } };
     if (path === '/v1/pair') return { status: 200, body: { protocolVersion: 1, workspaceEpoch: f.workspaceEpoch,
-      connectionId: f.connectionId, token: 'a'.repeat(43), grantedScopes: ['capture', 'status', 'observe'] } };
+      connectionId: pairedConnectionId, token: 'a'.repeat(43), grantedScopes: ['capture', 'status', 'observe'] } };
     if (path.startsWith('/v1/enrollments/')) return enrollmentResponse(path.split('/').at(-1)!);
     if (path.startsWith('/v1/origins/')) return { status: 200, body: null };
+    if (path.startsWith('/v1/commands/') && method === 'GET') return statusResponse(path.split('/').at(-1)!);
     if (path === '/v1/commands') {
       const command = body as ObsidianCommand;
+      posted.push(command);
       return { status: 200, body: { commandId: command.commandId, workspaceEpoch: command.workspaceEpoch,
         sourceId: randomUUID(), sourceVersionId: randomUUID(), documentId: null } };
     }
@@ -304,7 +313,8 @@ function observerFixture(debounceMs = 60000) {
   }, debounceMs);
   cleanups.push(() => { observer.dispose(); worker.dispose(); connection.dispose(); });
   const connect = () => connection.connect('http://127.0.0.1:5555', 'a'.repeat(32), true);
-  return { ...f, active, requests, enrollmentResponse, connection, worker, read, permitted, observer, connect };
+  const pairAs = (id: string) => { pairedConnectionId = id; return connect(); };
+  return { ...f, active, requests, posted, enrollmentResponse, statusResponse, connection, worker, read, permitted, observer, connect, pairAs };
 }
 
 it('queries the current enrollment before every automatic saved-text read', async () => {
@@ -316,6 +326,7 @@ it('queries the current enrollment before every automatic saved-text read', asyn
   f.observer.changed(f.noteId); await f.observer.flush();
   expect(f.requests.filter(request => request.includes(f.noteId))).toEqual([
     `GET /v1/enrollments/${f.noteId}`, `read ${f.noteId}`, `GET /v1/origins/${f.noteId}`,
+    `GET /v1/enrollments/${f.noteId}`,
     `GET /v1/enrollments/${f.noteId}`, `read ${f.noteId}`,
   ]);
   expect(f.requests.filter(request => request === 'POST /v1/commands')).toHaveLength(1);
@@ -450,8 +461,7 @@ it('preserves manual capture and existing unsent tracking after a verified remot
   await f.observer.flush();
   expect(f.read).not.toHaveBeenCalled();
   expect(f.store.list()[0]).toMatchObject({ command: f.observation, sent: false });
-  // Queue delivery reconciliation is a separate slice; explicitly cancel this
-  // unsent observation before testing the normal manual capture entry point.
+  // Explicit cancellation remains available for a stopped unsent observation.
   f.store.cancelUnsent(f.observation.commandId);
   const capture: ObsidianCommand = { protocolVersion: 1, operation: 'capture_selection', commandId: randomUUID(),
     connectionId: f.connectionId, workspaceEpoch: f.workspaceEpoch, origin: f.observation.origin,
@@ -459,4 +469,262 @@ it('preserves manual capture and existing unsent tracking after a verified remot
   f.worker.enqueue(capture);
   await vi.waitFor(() => expect(f.store.list()[0]?.receipt?.commandId).toBe(capture.commandId));
   expect(f.read).not.toHaveBeenCalled();
+});
+
+function persistedObservation(sent: boolean, initial: ReturnType<typeof fixture>) {
+  initial.store.enqueueObservation(initial.observation);
+  if (sent) initial.store.markSent(initial.observation.commandId);
+}
+
+function captureFor(initial: ReturnType<typeof fixture>, connectionId = initial.connectionId): ObsidianCommand {
+  return { protocolVersion: 1, operation: 'capture_selection', commandId: randomUUID(), connectionId,
+    workspaceEpoch: initial.workspaceEpoch, origin: initial.observation.origin, baseVersionId: null,
+    snapshot: 'Selected', selection: { start: 0, end: 8, exact: 'Selected' } };
+}
+
+it.each([false, true])('verifies a restored observation immediately before delivery (sent=%s)', async sent => {
+  const f = observerFixture(60000, initial => persistedObservation(sent, initial));
+  expect(f.store.list()).toEqual([{ command: f.observation, sent, receipt: null }]);
+  await f.connect();
+  await vi.waitFor(() => expect(f.store.hasDeliveredObservation(f.observation)).toBe(true));
+  expect(f.requests.filter(request => request.includes('/v1/commands') || request.includes('/v1/enrollments'))).toEqual([
+    ...(sent ? [`GET /v1/commands/${f.observation.commandId}`] : []),
+    `GET /v1/enrollments/${f.noteId}`, 'POST /v1/commands',
+  ]);
+  expect(f.posted).toEqual([f.observation]);
+  expect(f.read).not.toHaveBeenCalled();
+  expect(new OutboxStore(f.directory, f.vaultId).hasDeliveredObservation(f.observation)).toBe(true);
+});
+
+it.each([false, true].flatMap(sent => (['stopped', 'replaced', 'revision', 'mode'] as const).map(kind => ({ sent, kind }))))(
+  'keeps the persisted $kind observation immutable (sent=$sent)', async ({ sent, kind }) => {
+    const f = observerFixture(60000, initial => persistedObservation(sent, initial));
+    const remote = kind === 'stopped' ? null : kind === 'replaced' ? { ...f.enrollment, id: randomUUID() }
+      : kind === 'revision' ? { ...f.enrollment, revision: 2 } : { ...f.enrollment, identityMode: 'frontmatter' };
+    f.active.set(f.noteId, remote);
+    await f.connect();
+    const description = kind === 'stopped' || kind === 'replaced' ? 'stopped or superseded' : 'permission changed';
+    await vi.waitFor(() => expect(f.worker.message(f.store.list()[0]!)).toContain(description));
+    expect(f.statusResponse).toHaveBeenCalledTimes(sent ? 1 : 0);
+    expect(f.posted).toEqual([]);
+    expect(f.read).not.toHaveBeenCalled();
+    expect((new OutboxStore(f.directory, f.vaultId)).list()).toEqual([{ command: f.observation, sent, receipt: null }]);
+    expect(f.follows.list()[0]?.enrollment).toEqual(f.enrollment);
+    expect(f.worker.message(f.store.list()[0]!).includes('Outcome unknown')).toBe(sent);
+    expect(JSON.parse(f.store.exportJson()).entries[0].command).toEqual(f.observation);
+    if (sent) {
+      expect(() => f.store.cancelUnsent(f.observation.commandId)).toThrow('Already sent');
+      f.worker.discardTracking(f.observation.commandId);
+    } else f.store.cancelUnsent(f.observation.commandId);
+    expect(new OutboxStore(f.directory, f.vaultId).list()).toEqual([]);
+  },
+);
+
+it('recovers an actual receipt before inspecting stopped permission or local file identity', async () => {
+  const f = observerFixture(60000, initial => persistedObservation(true, initial));
+  const receipt = { commandId: f.observation.commandId, workspaceEpoch: f.workspaceEpoch,
+    sourceId: randomUUID(), sourceVersionId: randomUUID(), documentId: null };
+  f.active.set(f.noteId, null); f.permitted.mockReturnValue(false);
+  f.statusResponse.mockResolvedValueOnce({ status: 200, body: { kind: 'committed', receipt } });
+  await f.connect();
+  await vi.waitFor(() => expect(f.store.hasDeliveredObservation(f.observation)).toBe(true));
+  expect(f.statusResponse).toHaveBeenCalledWith(f.observation.commandId);
+  expect(f.enrollmentResponse).not.toHaveBeenCalled();
+  expect(f.posted).toEqual([]);
+  expect(f.store.list()).toEqual([]);
+  expect(new OutboxStore(f.directory, f.vaultId).hasDeliveredObservation(f.observation)).toBe(true);
+});
+
+it('settles a later receipt through manual status after a stopped uncertain observation', async () => {
+  const f = observerFixture(60000, initial => persistedObservation(true, initial));
+  f.active.set(f.noteId, null); await f.connect();
+  await vi.waitFor(() => expect(f.worker.message(f.store.list()[0]!)).toContain('stopped or superseded'));
+  const receipt = { commandId: f.observation.commandId, workspaceEpoch: f.workspaceEpoch,
+    sourceId: randomUUID(), sourceVersionId: randomUUID(), documentId: null };
+  f.statusResponse.mockResolvedValueOnce({ status: 200, body: { kind: 'committed', receipt } });
+  await f.worker.checkStatus(f.observation.commandId);
+  expect(f.enrollmentResponse).toHaveBeenCalledTimes(1);
+  expect(f.posted).toEqual([]);
+  expect(f.store.hasDeliveredObservation(f.observation)).toBe(true);
+  expect(new OutboxStore(f.directory, f.vaultId).list()).toEqual([]);
+});
+
+it.each([false, true])('keeps a failed enrollment lookup paused until retry (sent=%s)', async sent => {
+  const f = observerFixture(60000, initial => persistedObservation(sent, initial));
+  f.enrollmentResponse.mockResolvedValueOnce({ status: 403, body: { code: 'SCOPE_DENIED', message: 'Denied', retryable: false } });
+  await f.connect();
+  await vi.waitFor(() => expect(f.worker.message(f.store.list()[0]!)).toContain('could not be verified'));
+  expect(f.worker.message(f.store.list()[0]!)).not.toContain('stopped');
+  expect(new OutboxStore(f.directory, f.vaultId).list()).toEqual([{ command: f.observation, sent, receipt: null }]);
+  expect(f.posted).toEqual([]);
+  f.worker.retry(f.observation.commandId);
+  await vi.waitFor(() => expect(f.store.hasDeliveredObservation(f.observation)).toBe(true));
+  expect(f.enrollmentResponse).toHaveBeenCalledTimes(2);
+  expect(f.statusResponse).toHaveBeenCalledTimes(sent ? 2 : 0);
+  expect(f.posted).toEqual([f.observation]);
+});
+
+it.each([false, true])('rechecks restored work after transport refusal and same-owner reconnect (sent=%s)', async sent => {
+  const f = observerFixture(60000, initial => persistedObservation(sent, initial));
+  f.enrollmentResponse.mockRejectedValueOnce(Object.assign(new Error('Connection refused'), { code: 'ECONNREFUSED' }));
+  await f.connect();
+  await vi.waitFor(() => expect(f.connection.state.phase).toBe('error'));
+  expect(f.posted).toEqual([]);
+  expect(new OutboxStore(f.directory, f.vaultId).list()).toEqual([{ command: f.observation, sent, receipt: null }]);
+  f.active.set(f.noteId, null);
+  expect(await f.connection.reconnect()).toBe(true);
+  await vi.waitFor(() => expect(f.worker.message(f.store.list()[0]!)).toContain('stopped or superseded'));
+  expect(f.enrollmentResponse).toHaveBeenCalledTimes(2);
+  expect(f.statusResponse).toHaveBeenCalledTimes(sent ? 2 : 0);
+  expect(f.posted).toEqual([]);
+  expect(f.store.list()[0]).toEqual({ command: f.observation, sent, receipt: null });
+});
+
+it('pauses a sent observation if receipt status itself is unavailable', async () => {
+  const f = observerFixture(60000, initial => persistedObservation(true, initial));
+  f.statusResponse.mockResolvedValueOnce({ status: 500, body: { code: 'INTERNAL', message: 'Unavailable', retryable: true } });
+  await f.connect();
+  await vi.waitFor(() => expect(f.worker.message(f.store.list()[0]!)).toContain('INTERNAL'));
+  expect(f.enrollmentResponse).not.toHaveBeenCalled();
+  expect(f.posted).toEqual([]);
+  expect(new OutboxStore(f.directory, f.vaultId).list()).toEqual([{ command: f.observation, sent: true, receipt: null }]);
+});
+
+it('fences a queued verification when the local note generation changes while awaiting', async () => {
+  const f = observerFixture(60000, initial => persistedObservation(false, initial));
+  let release!: () => void;
+  f.enrollmentResponse.mockImplementationOnce(() => new Promise(resolve => {
+    release = () => resolve({ status: 200, body: f.enrollment });
+  }));
+  await f.connect(); await vi.waitFor(() => expect(f.enrollmentResponse).toHaveBeenCalledTimes(1));
+  f.observer.changed(f.noteId); f.active.set(f.noteId, null); release();
+  await vi.waitFor(() => expect(f.worker.message(f.store.list()[0]!)).toContain('stopped or superseded'));
+  expect(f.enrollmentResponse).toHaveBeenCalledTimes(2);
+  expect(f.posted).toEqual([]);
+  expect(f.store.list()[0]).toEqual({ command: f.observation, sent: false, receipt: null });
+});
+
+it('fences a queued verification when the local approved identity mode changes', async () => {
+  const f = observerFixture(60000, initial => persistedObservation(false, initial));
+  let release!: () => void;
+  f.enrollmentResponse.mockImplementationOnce(() => new Promise(resolve => {
+    release = () => resolve({ status: 200, body: f.enrollment });
+  }));
+  await f.connect(); await vi.waitFor(() => expect(f.enrollmentResponse).toHaveBeenCalledTimes(1));
+  const changed = { ...f.enrollment, revision: 2, identityMode: 'frontmatter' as const };
+  const command = { protocolVersion: 1 as const, operation: 'identity' as const, commandId: randomUUID(),
+    connectionId: f.connectionId, workspaceEpoch: f.workspaceEpoch, enrollmentId: f.enrollment.id,
+    expectedRevision: 1, identityMode: 'frontmatter' as const };
+  f.follows.prepare(command, 'Note.md'); f.follows.confirm(command.commandId, changed);
+  f.active.set(f.noteId, changed); release();
+  const capture = captureFor(f);
+  f.worker.enqueue(capture);
+  await vi.waitFor(() => expect(f.store.list().find(item => item.command.commandId === capture.commandId)?.receipt).toBeTruthy());
+  expect(f.worker.message(f.store.list()[0]!)).toContain('confirm note identity');
+  expect(f.posted).toEqual([capture]);
+  expect(f.store.list()[0]).toEqual({ command: f.observation, sent: false, receipt: null });
+});
+
+it('does not transfer queued verification to a replacement connection in the same vault', async () => {
+  const f = observerFixture(60000, initial => persistedObservation(true, initial));
+  let release!: () => void;
+  f.enrollmentResponse.mockImplementationOnce(() => new Promise(resolve => {
+    release = () => resolve({ status: 200, body: f.enrollment });
+  }));
+  await f.connect(); await vi.waitFor(() => expect(f.enrollmentResponse).toHaveBeenCalledTimes(1));
+  const replacementActor = randomUUID();
+  expect(await f.pairAs(replacementActor)).toBe(true);
+  release();
+  const capture = captureFor(f, replacementActor);
+  f.worker.enqueue(capture);
+  await vi.waitFor(() => expect(f.store.list().find(item => item.command.commandId === capture.commandId)?.receipt).toBeTruthy());
+  expect(f.worker.message(f.store.list()[0]!)).toContain('Previous workspace or connection');
+  expect(f.posted).toEqual([capture]);
+  expect(new OutboxStore(f.directory, f.vaultId).list()[0]).toEqual({ command: f.observation, sent: true, receipt: null });
+  expect(f.store.savedOwner()?.connectionId).toBe(replacementActor);
+});
+
+it('retires a cancelled command proof and verifies its replacement separately', async () => {
+  const f = observerFixture(60000, initial => persistedObservation(false, initial));
+  let release!: () => void;
+  f.enrollmentResponse.mockImplementationOnce(() => new Promise(resolve => {
+    release = () => resolve({ status: 200, body: f.enrollment });
+  }));
+  await f.connect(); await vi.waitFor(() => expect(f.enrollmentResponse).toHaveBeenCalledTimes(1));
+  f.store.cancelUnsent(f.observation.commandId);
+  const replacement = { ...f.observation, commandId: randomUUID(), snapshot: 'Changed saved text' };
+  f.store.enqueueObservation(replacement); release();
+  await vi.waitFor(() => expect(f.store.hasDeliveredObservation(replacement)).toBe(true));
+  expect(f.enrollmentResponse).toHaveBeenCalledTimes(2);
+  expect(f.posted).toEqual([replacement]);
+});
+
+it('continues independent persisted observation and manual capture in the vault while a sent note is stopped', async () => {
+  let other!: Extract<ObsidianCommand, { operation: 'observe_note' }>;
+  let capture!: ObsidianCommand;
+  const f = observerFixture(60000, initial => {
+    persistedObservation(true, initial);
+    const noteId = randomUUID();
+    const enrollment = { ...initial.enrollment, noteId, id: randomUUID() };
+    const command = { ...initial.command, noteId, commandId: randomUUID() };
+    initial.follows.prepare(command, 'Other.md'); initial.follows.confirm(command.commandId, enrollment);
+    other = { ...initial.observation, commandId: randomUUID(), enrollmentId: enrollment.id,
+      origin: { ...initial.observation.origin, noteId, title: 'Other', pathHint: 'Other.md' } };
+    initial.store.enqueueObservation(other);
+    capture = captureFor(initial);
+    initial.store.enqueue(capture);
+  });
+  f.active.set(f.noteId, null); await f.connect();
+  await vi.waitFor(() => expect(f.store.list().find(item => item.command.commandId === capture.commandId)?.receipt).toBeTruthy());
+  expect(f.posted).toEqual([other, capture]);
+  expect(f.worker.message(f.store.list()[0]!)).toContain('stopped or superseded');
+  expect(f.store.list()[0]).toEqual({ command: f.observation, sent: true, receipt: null });
+  expect(new OutboxStore(f.directory, f.vaultId).hasDeliveredObservation(other)).toBe(true);
+});
+
+it('keeps a paused unsent operation while explicit fresh Follow creates a different enrollment observation', async () => {
+  const f = observerFixture(60000, initial => persistedObservation(false, initial));
+  f.active.set(f.noteId, null); await f.connect();
+  await vi.waitFor(() => expect(f.worker.message(f.store.list()[0]!)).toContain('stopped or superseded'));
+  const replacement = { ...f.enrollment, id: randomUUID() };
+  const follow = { ...f.command, commandId: randomUUID() };
+  f.follows.prepare(follow, 'Note.md'); f.follows.confirm(follow.commandId, replacement);
+  f.active.set(f.noteId, replacement); f.observer.changed(f.noteId); await f.observer.flush();
+  await vi.waitFor(() => expect(f.store.hasDeliveredObservation({ ...f.observation, enrollmentId: replacement.id })).toBe(true));
+  expect(f.posted).toHaveLength(1);
+  expect(f.posted[0]).toMatchObject({ enrollmentId: replacement.id });
+  expect(new OutboxStore(f.directory, f.vaultId).list()).toEqual([{ command: f.observation, sent: false, receipt: null }]);
+  f.observer.changed(f.noteId); await f.observer.flush();
+  expect(f.posted).toHaveLength(1);
+});
+
+it('checks a stopped sent observation for a real receipt again on reconnect', async () => {
+  const f = observerFixture(60000, initial => persistedObservation(true, initial));
+  f.active.set(f.noteId, null); await f.connect();
+  await vi.waitFor(() => expect(f.worker.message(f.store.list()[0]!)).toContain('stopped or superseded'));
+  const receipt = { commandId: f.observation.commandId, workspaceEpoch: f.workspaceEpoch,
+    sourceId: randomUUID(), sourceVersionId: randomUUID(), documentId: null };
+  f.statusResponse.mockResolvedValueOnce({ status: 200, body: { kind: 'committed', receipt } });
+  f.connection.waitForReconnect(); expect(await f.connection.reconnect()).toBe(true);
+  await vi.waitFor(() => expect(f.store.hasDeliveredObservation(f.observation)).toBe(true));
+  expect(f.statusResponse).toHaveBeenCalledTimes(2);
+  expect(f.enrollmentResponse).toHaveBeenCalledTimes(1);
+  expect(f.posted).toEqual([]);
+});
+
+it('retires an in-flight verification across same-ID reconnection before replaying a sent command', async () => {
+  const f = observerFixture(60000, initial => persistedObservation(true, initial));
+  let release!: () => void;
+  f.enrollmentResponse.mockImplementationOnce(() => new Promise(resolve => {
+    release = () => resolve({ status: 200, body: f.enrollment });
+  }));
+  await f.connect(); await vi.waitFor(() => expect(f.enrollmentResponse).toHaveBeenCalledTimes(1));
+  f.active.set(f.noteId, null); f.connection.waitForReconnect();
+  expect(await f.connection.reconnect()).toBe(true);
+  release();
+  await vi.waitFor(() => expect(f.worker.message(f.store.list()[0]!)).toContain('stopped or superseded'));
+  expect(f.statusResponse).toHaveBeenCalledTimes(2);
+  expect(f.enrollmentResponse).toHaveBeenCalledTimes(2);
+  expect(f.posted).toEqual([]);
+  expect(new OutboxStore(f.directory, f.vaultId).list()).toEqual([{ command: f.observation, sent: true, receipt: null }]);
 });

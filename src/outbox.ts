@@ -88,6 +88,11 @@ export class OutboxStore {
     return [...this.heads.filter(head => head.noteId !== next.noteId || head.connectionId !== next.connectionId || head.workspaceEpoch !== next.workspaceEpoch), next].slice(-10000);
   }
   list(): OutboxEntry[] { return structuredClone(this.value); }
+  isPending(entry: OutboxEntry): boolean {
+    const current = this.value.find(item => item.command.commandId === entry.command.commandId);
+    return !!current && !current.receipt && current.sent === entry.sent &&
+      JSON.stringify(current.command) === JSON.stringify(entry.command);
+  }
   enqueue(input: ObsidianCommand): void {
     if (this.value.length >= 100) throw new Error('Delivery queue is full (100 operations). Clear saved entries or export/discard pending operations first.');
     const command = obsidianCommandSchema.parse(input);
@@ -109,9 +114,10 @@ export class OutboxStore {
     const sameNote = (entry: OutboxEntry) => entry.command.connectionId === command.connectionId &&
       entry.command.workspaceEpoch === command.workspaceEpoch && entry.command.origin.noteId === command.origin.noteId;
     if (this.value.some(entry => sameNote(entry) && entry.sent && !entry.receipt)) throw new Error('Resolve the previous note delivery before observing again.');
-    // Only automatic unsent observations can be replaced. Explicit captures and all
-    // sent bodies remain immutable; replacement has a fresh command identity.
-    const retained = this.value.filter(entry => !(sameNote(entry) && !entry.sent && entry.command.operation === 'observe_note'));
+    // Only unsent observations of the same approved grant can be replaced. Explicit
+    // captures, sent bodies and tracking for previous grants remain intact.
+    const retained = this.value.filter(entry => !(sameNote(entry) && !entry.sent && entry.command.operation === 'observe_note' &&
+      entry.command.enrollmentId === command.enrollmentId && entry.command.origin.identityMode === command.origin.identityMode));
     if (retained.length >= 100) throw new Error('Delivery queue is full (100 operations). Resolve or export pending work before following more changes.');
     this.save([...retained, { command, sent: false, receipt: null }]);
   }

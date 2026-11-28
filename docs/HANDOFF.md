@@ -520,3 +520,35 @@ status-first handling of sent commands; the current queue admission callback is
 still local-only. Permission-command receipt reconciliation and broader status UX
 remain open. No native Obsidian, live vault, install, distribution or release run;
 paired item 41 acceptance and native gates remain pending.
+
+## Owner item 41 — queued observation reconciliation (2026-11-28)
+
+Implemented Producer reconciliation item 2. The outbox keeps local eligibility for
+selection and separately verifies the matching current active enrollment immediately
+before each first observation POST or replay. The verification is specific to the
+queued body, connected session, current FollowStore approval, identity proof and local
+generation. A changed or cancelled body is reselected and verified independently.
+The pre-POST sent marker is still durable. Existing sent entries first query command
+status; a matching receipt settles an observation even if its permission has since
+stopped. An absent receipt and stopped/superseded or changed enrollment pauses the
+original command. An unavailable or invalid response does not establish revocation.
+Verification pauses can be retried explicitly or rechecked on reconnect, status-first
+for sent commands. Queue controls retain export, cancel-unsent, discard tracking and
+manual status recovery. Capture delivery remains independent of observe permission.
+Coalescing now requires the same enrollment ID and identity mode within the existing
+owner/note boundary, preserving paused unsent tracking from a previous grant when a
+fresh explicit Follow creates a new operation. Delivered-digest suppression still
+works for the new grant with older unsent tracking present.
+
+Fast evidence: full `npm run check` passed 126 tests / 10 files, local pin checks,
+typecheck, lint and build. The final refinement added one same-ID reconnect regression
+and repeated relevant checks: 78 tests / 2 files, typecheck, lint and build pass.
+Tests restore real persisted queues; they cover unsent and uncertain replay, receipt
+recovery after Stop, replacement/revision/mode mismatch, unavailable status and
+permission lookup, retry/reconnect, late owner/generation/identity/body changes,
+re-follow retention and independent observation/capture. The 100-note budget test
+passes with the additional delivery GETs and real status-first fallback responses.
+Protocol pins and device-state versions are unchanged. Permission-command receipt
+reconciliation and broader status UX remain open; independent review and paired native
+qualification are pending. No native app, live vault, installation, distribution or
+release run.
