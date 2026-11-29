@@ -25,6 +25,12 @@ export class OutboxModal extends Modal {
     for (const entry of entries) {
       const id = entry.command.commandId;
       const row = new Setting(this.contentEl).setName(entry.command.origin.title).setDesc(this.worker.message(entry));
+      // Obsidian's horizontal Setting layout can shrink the status to zero
+      // width when the queue offers several actions. Keep status above them.
+      row.settingEl.style.flexDirection = 'column';
+      row.settingEl.style.alignItems = 'stretch';
+      row.controlEl.style.flexWrap = 'wrap';
+      row.controlEl.style.justifyContent = 'flex-start';
       const action = async (run: () => void | Promise<void>) => {
         try { await run(); } catch (error) { new Notice(error instanceof Error ? error.message : 'Queue operation failed.'); }
         this.render();

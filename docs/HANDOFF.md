@@ -585,3 +585,17 @@ unconfirmed Stop from current absence, exercise unavailable/refused lookup and l
 retry, generation fences, explicit fresh approval and read-only UI actions. No
 protocol/schema/device-state format change. Native/paired acceptance and independent
 review remain pending. No live apps or vaults, installation, distribution or release.
+
+## Owner item 41 — queue status layout (2026-11-29)
+
+The before-commit paired native run on desktop 58cdad3 and plugin de4e612
+reached actual Stop, SCOPE_DENIED and the status-first Retry pause, then
+timed out awaiting a visible delivery-queue description. A bounded synthetic
+Setting DOM probe using the installed Obsidian 1.13.4 CSS reproduced a
+zero-width description at both 1280×1024 and 360×900. Stacked entry info and
+wrapping action controls restored positive description widths and visible
+status without changing the queue state or retry semantics. The modal's
+render regression verifies the layout and the exact old operation's action
+labels across rerender. Actual native before-commit acceptance of the new
+artifact remains pending. The previously accepted after-commit branch stays
+bound to its original artifact and evidence.
