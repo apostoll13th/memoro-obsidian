@@ -86,8 +86,21 @@ class DiscardModal extends Modal {
   onOpen(): void {
     this.setTitle('Discard local tracking?');
     this.contentEl.createEl('p', { text: 'This does not cancel the remote operation. Memoro may already have saved it or may still finish it. Export the queue and check Memoro before creating it again.' });
-    new Setting(this.contentEl).addButton(button => button.setButtonText('Keep tracking').onClick(() => this.close()))
-      .addButton(button => button.setButtonText('Discard tracking anyway').setWarning().onClick(async () => {
+    const actions = new Setting(this.contentEl);
+    actions.settingEl.style.flexDirection = 'column';
+    actions.settingEl.style.alignItems = 'stretch';
+    Object.assign(actions.controlEl.style, {
+      minWidth: '0', flexWrap: 'wrap', justifyContent: 'flex-start', padding: '4px',
+    });
+    const wrappingButton = (button: ButtonComponent): ButtonComponent => {
+      Object.assign(button.buttonEl.style, {
+        boxSizing: 'border-box', minWidth: '0', maxWidth: '100%', whiteSpace: 'normal',
+        overflowWrap: 'anywhere', height: 'auto', minHeight: 'var(--input-height)',
+      });
+      return button;
+    };
+    actions.addButton(button => wrappingButton(button).setButtonText('Keep tracking').onClick(() => this.close()))
+      .addButton(button => wrappingButton(button).setButtonText('Discard tracking anyway').setWarning().onClick(async () => {
         if (this.retired || this.approved) return;
         this.approved = true;
         button.setDisabled(true);

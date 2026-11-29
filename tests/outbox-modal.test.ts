@@ -182,7 +182,20 @@ it('safe confirmation default, Keep tracking and Escape preserve unknown trackin
     opener.click!();
     const child = ui.modals.at(-1)!;
     const keep = action('Keep tracking');
-    const late = action('Discard tracking anyway').click!;
+    const destructive = action('Discard tracking anyway');
+    const confirmation = ui.rows.find(row => row.buttons.includes(keep))!;
+    expect(confirmation.buttons.map(button => button.label)).toEqual(['Keep tracking', 'Discard tracking anyway']);
+    expect(confirmation.settingStyle).toMatchObject({ flexDirection: 'column', alignItems: 'stretch' });
+    expect(confirmation.controlStyle).toMatchObject({
+      minWidth: '0', flexWrap: 'wrap', justifyContent: 'flex-start', padding: '4px',
+    });
+    for (const button of [keep, destructive]) {
+      expect(button.element.style).toMatchObject({
+        boxSizing: 'border-box', minWidth: '0', maxWidth: '100%', whiteSpace: 'normal',
+        overflowWrap: 'anywhere', height: 'auto', minHeight: 'var(--input-height)',
+      });
+    }
+    const late = destructive.click!;
     expect(ui.document.activeElement).toBe(keep.element);
     notify();
     expect(ui.document.activeElement).toBe(keep.element);

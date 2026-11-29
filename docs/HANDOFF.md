@@ -656,3 +656,23 @@ narrow, private manual and packaged pair gates remain pending. Local candidate
 hashes and reproducibility evidence are kept with the separately delivered
 archive/manifest, not asserted by an embedded self-referential digest. No
 release, installation, version or protocol change.
+
+## T148 narrow discard confirmation (2026-11-29)
+
+The actual private keyboard run on package 4ca198b (ZIP SHA-256
+eb2fea29f0cd8c45ac42a4aa50b3d5c605e21147d08aecbdb92c364d86667570)
+and Desktop E2E 58cdad3 passed all six keyboard/status/focus observations,
+normal closure and the stopped-A/independent-B receipt and SQLite oracle.
+The 392×896 dark discard confirmation screenshot nevertheless revealed a
+horizontal scrollbar and a clipped destructive control. That evidence stays
+bound to the original package.
+
+The discard confirmation now allows its two ordinary host Setting buttons to
+wrap within the available row, with space for focus rings and wrapping text.
+Keep tracking remains first and safe; the explicit warning action and existing
+current-opener restoration, pending identity and receipt semantics are unchanged.
+Focused tests cover the applied layout and the existing cancellation/approval
+paths. Actual installed-host geometry and keyboard qualification of this new
+package require the targeted fresh-vault rerun; no earlier artifact's evidence
+is inherited as a pass. T147 scale, wider T148 compatibility and learner
+acceptance, T151 manual rehearsal and packaged pair acceptance remain separate.
