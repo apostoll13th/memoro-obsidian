@@ -1,21 +1,43 @@
-import { Modal, Notice, Setting, TFile, type App } from 'obsidian';
+import { Modal, Notice, Setting, TFile, type App, type ButtonComponent } from 'obsidian';
 import type { NoteRegistry } from './note-registry';
 import type { OutboxWorker } from './outbox-worker';
 
 export class OutboxModal extends Modal {
   private closed = false;
   private child: Modal | undefined;
-  private showChild(modal: Modal): void { this.child?.close(); this.child = modal; modal.open(); }
+  private readonly buttons = new Map<string, HTMLButtonElement>();
+  private registerButton(button: ButtonComponent, key: string, description?: string): ButtonComponent {
+    button.buttonEl.setAttribute('data-memoro-queue-action', key);
+    if (description) button.buttonEl.setAttribute('aria-describedby', description);
+    this.buttons.set(key, button.buttonEl);
+    return button;
+  }
+  private restoreAction(key: string): void {
+    if (!this.closed) (this.buttons.get(key) ?? this.buttons.get('export'))?.focus();
+  }
+  private showChild(modal: Modal, opener: string): void {
+    this.child?.close();
+    this.child = modal;
+    modal.setCloseCallback(() => {
+      if (this.child !== modal) return;
+      this.child = undefined;
+      this.restoreAction(opener);
+    });
+    modal.open();
+  }
   private unsubscribe: (() => void) | undefined;
   constructor(app: App, private readonly worker: OutboxWorker, private readonly registry: NoteRegistry) { super(app); }
   onOpen(): void { this.setTitle('Memoro delivery queue'); this.unsubscribe = this.worker.subscribe(() => this.render()); this.render(); }
-  onClose(): void { this.closed = true; this.child?.close(); this.child = undefined; this.unsubscribe?.(); this.contentEl.empty(); }
+  onClose(): void { this.closed = true; this.child?.close(); this.child = undefined; this.unsubscribe?.(); this.buttons.clear(); this.contentEl.empty(); }
   private render(): void {
     if (this.closed) return;
+    const active = this.contentEl.ownerDocument.activeElement;
+    const focusedAction = active && this.contentEl.contains(active) ? active.getAttribute('data-memoro-queue-action') : null;
+    this.buttons.clear();
     this.contentEl.empty();
     this.contentEl.createEl('p', { text: 'Approved text is stored on this device outside your vault. Keep this queue until delivery is confirmed. No access tokens are stored or exported.' });
     new Setting(this.contentEl).setName('Export queue').setDesc('The download contains the approved text. Keep it private.')
-      .addButton(button => button.setButtonText('Export JSON').onClick(() => {
+      .addButton(button => this.registerButton(button, 'export').setButtonText('Export JSON').onClick(() => {
         const url = URL.createObjectURL(new Blob([this.worker.store.exportJson()], { type: 'application/json' }));
         const link = this.contentEl.createEl('a', { attr: { href: url, download: 'memoro-outbox.json' } });
         link.click(); link.remove(); URL.revokeObjectURL(url);
@@ -25,6 +47,11 @@ export class OutboxModal extends Modal {
     for (const entry of entries) {
       const id = entry.command.commandId;
       const row = new Setting(this.contentEl).setName(entry.command.origin.title).setDesc(this.worker.message(entry));
+      row.nameEl.id = `memoro-queue-name-${id}`;
+      row.descEl.id = `memoro-queue-status-${id}`;
+      const description = `${row.nameEl.id} ${row.descEl.id}`;
+      const key = (label: string) => `${id}:${label}`;
+      const rowButton = (button: ButtonComponent, label: string) => this.registerButton(button, key(label), description).setButtonText(label);
       // Obsidian's horizontal Setting layout can shrink the status to zero
       // width when the queue offers several actions. Keep status above them.
       row.settingEl.style.flexDirection = 'column';
@@ -35,31 +62,40 @@ export class OutboxModal extends Modal {
         try { await run(); } catch (error) { new Notice(error instanceof Error ? error.message : 'Queue operation failed.'); }
         this.render();
       };
-      row.addButton(button => button.setButtonText('Return to source').onClick(() => this.showChild(new ReturnToNoteModal(this.app, this.registry, entry.command.origin.noteId))));
+      row.addButton(button => rowButton(button, 'Return to source').onClick(() => this.showChild(new ReturnToNoteModal(this.app, this.registry, entry.command.origin.noteId), key('Return to source'))));
       if (entry.receipt) {
-        if (entry.receipt.documentId) row.addButton(button => button.setButtonText('Open in Memoro').onClick(() => action(() => this.worker.openResult(entry))));
-        row.addButton(button => button.setButtonText('Clear confirmed').onClick(() => action(() => this.worker.store.removeAcknowledged(id))));
+        if (entry.receipt.documentId) row.addButton(button => rowButton(button, 'Open in Memoro').onClick(() => action(() => this.worker.openResult(entry))));
+        row.addButton(button => rowButton(button, 'Clear confirmed').onClick(() => action(() => this.worker.store.removeAcknowledged(id))));
       }
       else {
-        row.addButton(button => button.setButtonText('Check status').onClick(() => action(() => this.worker.checkStatus(id))));
-        row.addButton(button => button.setButtonText('Retry same operation').onClick(() => action(() => this.worker.retry(id))));
-        if (!entry.sent) row.addButton(button => button.setButtonText('Cancel unsent').onClick(() => action(() => this.worker.store.cancelUnsent(id))));
-        else row.addButton(button => button.setButtonText('Discard local tracking…').onClick(() => {
-          this.showChild(new DiscardModal(this.app, () => action(() => this.worker.discardTracking(id))));
+        row.addButton(button => rowButton(button, 'Check status').onClick(() => action(() => this.worker.checkStatus(id))));
+        row.addButton(button => rowButton(button, 'Retry same operation').onClick(() => action(() => this.worker.retry(id))));
+        if (!entry.sent) row.addButton(button => rowButton(button, 'Cancel unsent').onClick(() => action(() => this.worker.store.cancelUnsent(id))));
+        else row.addButton(button => rowButton(button, 'Discard local tracking…').onClick(() => {
+          this.showChild(new DiscardModal(this.app, () => action(() => this.worker.discardTracking(id))), key('Discard local tracking…'));
         }));
       }
     }
+    if (focusedAction) this.restoreAction(focusedAction);
   }
 }
 class DiscardModal extends Modal {
+  private retired = false;
+  private approved = false;
   constructor(app: App, private readonly discard: () => Promise<void>) { super(app); }
   onOpen(): void {
     this.setTitle('Discard local tracking?');
     this.contentEl.createEl('p', { text: 'This does not cancel the remote operation. Memoro may already have saved it or may still finish it. Export the queue and check Memoro before creating it again.' });
     new Setting(this.contentEl).addButton(button => button.setButtonText('Keep tracking').onClick(() => this.close()))
-      .addButton(button => button.setButtonText('Discard tracking anyway').onClick(async () => { await this.discard(); this.close(); }));
+      .addButton(button => button.setButtonText('Discard tracking anyway').setWarning().onClick(async () => {
+        if (this.retired || this.approved) return;
+        this.approved = true;
+        button.setDisabled(true);
+        await this.discard();
+        if (!this.retired) this.close();
+      }));
   }
-  onClose(): void { this.contentEl.empty(); }
+  onClose(): void { this.retired = true; this.contentEl.empty(); }
 }
 
 class ReturnToNoteModal extends Modal {

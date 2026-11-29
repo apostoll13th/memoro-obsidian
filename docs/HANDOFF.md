@@ -620,3 +620,24 @@ No new candidate was built. T150 editorial/static checks are recorded in the
 review evidence directory; independent review and T151 clean-vault install,
 upgrade, recovery and uninstall rehearsal remain outstanding. No native run,
 installation, publication, public license change or owner vault access.
+
+## T148 delivery queue keyboard focus (2026-11-29)
+
+The previously corrected 24bf8d4 package's actual pending-Stop queue has
+visible, non-clipped status, but its full-content rerender removes the
+currently focused Retry button and the opener captured by a nested discard
+confirmation. A browserless real DOM regeneration probe reproduced both
+detached-node cases; the installed Obsidian 1.13.4 Modal implementation only
+restores a still-connected prior focus element.
+
+The local correction restores focus only from the previously focused queue
+action to the same command/action after render (safe Export fallback when that
+action disappears), associates controls with their note and current status,
+and restores the current opener on nested close without stealing focus from
+an open child. Keep tracking remains first/safe. Discard confirmation now
+retires on close and prevents duplicate or late approval; no queue ownership,
+delivery/receipt semantics or persisted format changed. Focused modal, outbox,
+connection and disconnect tests 55/55, typecheck, scoped lint, build and real
+browserless DOM counterexample/correction passed. Browserless host focus is
+modeled; physical keyboard, theme, narrow geometry and installed-host focus
+remain T148 native qualification. No new ZIP, repin or native launch.
