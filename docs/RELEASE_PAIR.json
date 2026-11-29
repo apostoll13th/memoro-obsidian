@@ -2,6 +2,6 @@
   "memoroCommit": "ede9d58984a27c65d0df9bb86f2d8c2bd504f82e",
   "memoroVersion": "0.1.0",
   "pluginVersion": "0.2.0",
-  "acceptance": "Private T148 queue keyboard focus correction: browserless DOM reproduction, 55 focused related tests, typecheck, scoped lint and build passed. Prior actual pending Stop before/after-commit results on private Desktop E2E 58cdad3 remain pinned to plugin package 24bf8d4 and its earlier ZIP. Actual installed-host keyboard, dark/light, narrow layout, complete manual and packaged pair qualification of this candidate remain pending.",
-  "pluginImplementationCommit": "4bafe389635bbc33645c796581d5d9de28796e7d"
+  "acceptance": "Private T148 discard confirmation layout correction: 55 focused tests, typecheck, lint and build passed. Keyboard and closed authority on 58cdad3 passed with previous 4ca198b ZIP, which showed a narrow confirmation scrollbar. New package awaits targeted installed-host keyboard and geometry rerun; T147 scale, wider T148, T151 and packaged pair acceptance remain separate. Private only.",
+  "pluginImplementationCommit": "452ea1ae126c304e33d43bc4cb1114d4d25bdce5"
 }
