@@ -1,34 +1,68 @@
 # Private manual-install candidate
 
-Linux desktop only. This build is not listed in the Community directory and has not
-completed M23 native/usability acceptance. Keep your normal vault untouched while testing.
-The manifest minimum is Obsidian 1.13.4; that runtime verified the earlier capture candidate,
-not all new following behavior. Use the paired Memoro commit in candidate.json.
+Linux desktop only, with Obsidian 1.13.4 or later and Memoro on the same computer.
+The owner selected private/manual distribution (T150). Community directory publication
+is deferred (T152). Start with a disposable vault and library for the remaining acceptance
+checks. Do not replace an existing Memoro library or plugin device state just to test.
 
-1. Verify SHA256SUMS next to the archive (`sha256sum -c SHA256SUMS`).
-2. Extract the ZIP into a disposable vault's configured plugin folder. The result must be
-   `<vault>/<config-folder>/plugins/memoro-sync/main.js` plus manifest.json, not a double
-   nested memoro-sync directory. The usual config folder is `.obsidian`.
-3. Reload Obsidian, enable the plugin in Community plugins, and launch the matching
-   Memoro development build. Source inspection currently needs MEMORO_SOURCE_PROVENANCE=1.
-   This archive contains the plugin, not a Memoro OS installer.
-4. In Memoro, enable local Obsidian integration, create a one-use code and copy its local
-   endpoint. Pair in Obsidian. Whole-note following requires explicit permission in both
-   apps; changing scopes may require replacing the old connection after resolving its queue.
-5. Use Send selection for a bounded passage. Use Follow for the entire saved Markdown and
-   future saves, including frontmatter. Follow opens permission status without reading
-   the note. Select **Preview saved note**, then approve the exact snapshot and destination.
-   Attachments, images, math and transclusions are not expanded into faithful rich content.
-6. Open delivery queue to distinguish queued/outcome unknown from Saved in Memoro. After a
-   lost reply, retry/check the same operation rather than creating another capture.
-7. Stop following revokes new note observations while retaining saved material/history.
-   Disconnect revokes the connection when confirmed. Disabling Memoro integration clears
-   session credentials. Restarting either app requires pairing again.
+## Get and verify the files
+
+Ask the private project maintainer for the matching Memoro artifact and the 0.2.0
+manual-install candidate:
+
+- Archive: `memoro-sync-0.2.0-candidate.zip`, source `24bf8d41f2cb6f748b88ba0a9da866037dfcf217`.
+- SHA-256: `6118120c87a19b62749e86275d8e867432db8d0e9be8a912b8756230490816b4`.
+- Paired Memoro source: `ede9d58984a27c65d0df9bb86f2d8c2bd504f82e` (0.1.0).
+  See [RELEASE_PAIR.json](RELEASE_PAIR.json) and [PROTOCOL_PIN.json](PROTOCOL_PIN.json).
+
+The peer metadata and protocol v1 pin identify the reviewed source contract. They do
+not establish that every Memoro 0.1.0 package or the complete M23–M24 workflow is qualified.
+Use only the exact approved Memoro build supplied for your rehearsal. The separate private
+E2E management window (Connections, Revoke and Followed notes lists) is not exposed by
+ordinary exact32 Desktop startup; the normal integration, pairing, plugin-side Follow/Stop
+and Disconnect controls are the routes described here. Source inspection/progressive
+review on this peer is still gated to a development build. The full learner compare/recovery
+rehearsal remains pending, and no environment switch is needed for ordinary HTTP pairing.
+
+Verify the ZIP before extracting it. In the directory containing the private archive:
+
+```sh
+printf '%s  %s\n' '6118120c87a19b62749e86275d8e867432db8d0e9be8a912b8756230490816b4' 'memoro-sync-0.2.0-candidate.zip' | sha256sum -c -
+```
+
+If the maintainer also supplied all loose assets and SHA256SUMS, run
+`sha256sum -c SHA256SUMS` in that directory. Stop if any expected checksum differs.
+The archive includes earlier copies of README and INSTALL; this updated guide accompanies
+the unchanged archive. No new ZIP has been built from this documentation revision.
+
+## Install and pair
+
+1. Extract the verified ZIP into a disposable vault's configured plugin folder. The result
+   must be `<vault>/<config-folder>/plugins/memoro-sync/main.js` plus manifest.json, not a
+   double nested memoro-sync directory. The usual config folder is `.obsidian`.
+2. Reload Obsidian and enable Memoro in Community plugins. Launch the supplied matching
+   Memoro build. The ZIP contains the plugin, not a Memoro OS installer.
+3. In Memoro, open Settings → Obsidian and select **Enable local integration**. For whole-note
+   following, select **Allow following individually approved whole notes** before
+   **Create pairing code**. Otherwise pair for capture and status only.
+4. In Obsidian, run **Memoro: Connect to Memoro**, copy the local endpoint and enter the
+   one-use pairing code. For following, also select **Allow following individually approved
+   notes**, then **Connect**. Resolve unresolved queue work before changing scopes or
+   authorizing a replacement connection. Treat the code as private.
+5. Select text and run **Memoro: Send selection to Memoro** for a bounded passage, or
+   **Memoro: Save selection as source only**. For following, run **Memoro: Follow or stop
+   following current note**, select **Preview saved note**, and approve the exact snapshot
+   and destination. Following sends the entire saved Markdown and future saves, including
+   frontmatter. Attachments, images, math and transclusions are not expanded into faithful
+   rich content.
+6. Run **Memoro: Open delivery queue** to check the receipt. Use the recovery actions below
+   after a lost reply before creating a replacement capture.
 
 ## Storage, privacy and removal
 
 Network requests are only to the explicit 127.0.0.1 Memoro endpoint; there is no cloud
-sync, telemetry or rating endpoint. Only approved snapshots leave the vault. Bulk selection
+sync, telemetry or rating endpoint. Approved snapshot text, its note identity, title and path
+hint, and the metadata needed for status/permission requests are sent to Memoro. Bulk selection
 is a fixed preview, not permission for future folder contents. No Memoro database is
 opened by the plugin. Main's SQLite database and owned snapshots remain authoritative.
 
@@ -36,15 +70,48 @@ Tokens live in process memory. Durable approved text/queue/identity metadata liv
 the vault in `$XDG_STATE_HOME/memoro-obsidian` or `~/.local/state/memoro-obsidian` (private
 file permissions, not encryption). Memoro backups include saved source text/origins/receipts,
 not live tokens. Queue exports contain approved text and must be handled as private data.
-Optional stable identity adds a memoro_id property through Obsidian's public API; the default
+Optional stable identity adds a `memoro_id` property through Obsidian's public API; the default
 registry mode writes no note properties and requires identity confirmation after restart.
 
-Uninstalling the plugin does not delete Memoro learning data or device-local queue files.
-Before removing device state, resolve or export pending work and stop following/disconnect;
-a local tracking discard does not cancel an operation that may already have committed.
-Do not downgrade Memoro's schema in place. Retain a verified compatible pre-upgrade backup.
+### Stop, disconnect, disable or remove
+
+- To stop new observations of a particular note, open **Memoro: Follow or stop following
+  current note** and select **Stop following**. A confirmed stop retains already saved
+  material, learning history and earlier receipts; pending local tracking may still need
+  reconciliation. Stop is not removal of a Source or learning target.
+- To remove connection access, run **Memoro: Disconnect and revoke Memoro access** and
+  confirm **Disconnect and revoke**. The plugin asks Memoro to revoke the connection when
+  its session token is available. If no token is available or revocation cannot be confirmed,
+  disconnect is local only. Use **Disable integration** in Memoro to close the listener and
+  invalidate all session credentials; this is not a per-vault revoke and retains durable
+  connection and follow records. It also interrupts other clients.
+- Disabling Memoro in Obsidian's Community plugins or uninstalling the plugin stops its local
+  controller, observer and queue worker. This is not a confirmed server revoke and neither
+  action deletes saved learning material, local queue/identity state or any optional
+  `memoro_id` properties. Resolve/clear confirmed work or export pending tracking privately
+  before uninstalling. Remove only the installed plugin files in the correct vault's
+  memoro-sync directory after disabling. Keep the device state for recovery; deleting it
+  separately loses local queue and identity evidence. The plugin has no automatic purge.
+- Do not downgrade Memoro's schema in place. Retain a verified compatible pre-upgrade
+  backup. For developer details on retained device state and deliberate rollback, see
+  [DEVICE_STATE_FORMATS.md](DEVICE_STATE_FORMATS.md).
 
 ## Recovery and support
+
+Open **Memoro: Open delivery queue**. **Saved in Memoro** means a matching committed
+receipt was recovered. **Cancel unsent** is available only before the first send marker.
+If a command was sent or its reply was lost, use **Check status** or **Retry same
+operation** under the original connection and workspace; its outcome may be unknown.
+**Discard local tracking…** does not cancel or undo a remote operation. Export JSON
+before discarding uncertain work; the export contains approved text, so keep it private.
+**Clear confirmed** frees queue space without deleting material in Memoro.
+
+After transport loss, use **Reconnect saved session** while the original session token
+remains in memory. A 401 retires that token and requires fresh explicit pairing. Restarting
+either app also requires pairing. The original operation is never silently reassigned to
+a new actor or restored workspace. If the old owner cannot be authorized, check saved
+material in Memoro and export or explicitly discard local tracking before intentionally
+creating a new operation. Known-unsent and unknown/sent are different states.
 
 | Problem | Action |
 | --- | --- |
@@ -60,17 +127,16 @@ Do not downgrade Memoro's schema in place. Retain a verified compatible pre-upgr
 | Partial folder/tag success | Completed notes stay followed; recover pending notes individually |
 
 For reports include app/plugin versions, candidate SHA, OS, exact action and redacted error.
-Do not attach a vault, token, queue export or personal source text by default. There is no
-public support channel or public license selected yet; use the existing private project.
+Do not attach a vault, token, queue export or personal source text by default. Use the
+existing private project for support. The repository remains private and UNLICENSED;
+there is no public support channel or listing.
 
-### Pairing and disconnect after stabilization
+### Pairing scopes
 
 Allow following is prefilled only from previously granted scopes, never from server
 capabilities. Review the toggle before pairing; changing grants while unresolved queue
-work exists is refused. Disconnect requires confirmation and retains local queued text.
-Already sent operations can still have completed: check the existing command after
-reconnecting before creating another. If no session token is available or revocation
-fails, disconnect is local only; disable integration in Memoro to end remote access.
+work exists is refused. If the owner changes, previously queued work keeps its original
+connection and workspace. Resolve it using the recovery actions above.
 
 ## Recover an original moved or renamed vault
 
@@ -83,5 +149,5 @@ Recovery reuses saved identities and queued operations without copying their con
 It refuses to overwrite any state already saved under the new identity; reconcile that
 work separately. Reload the plugin after the attempt, pair again, and confirm linked notes.
 If interrupted, retry at the same new path. The former location stays retired, so a later
-copy there cannot silently inherit approved work. See DEVICE_STATE_FORMATS.md for retained
+copy there cannot silently inherit approved work. See [DEVICE_STATE_FORMATS.md](DEVICE_STATE_FORMATS.md) for retained
 binding backups and rollback restrictions. This is a Linux-only device-local operation.

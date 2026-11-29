@@ -599,3 +599,24 @@ render regression verifies the layout and the exact old operation's action
 labels across rerender. Actual native before-commit acceptance of the new
 artifact remains pending. The previously accepted after-commit branch stays
 bound to its original artifact and evidence.
+
+## T150 private install guide alignment (2026-11-29)
+
+The owner selected private/manual distribution; T152 public listing is deferred.
+README and INSTALL_PRIVATE now distinguish the existing private installable ZIP
+from its immutable protocol/peer metadata and the private E2E-only management
+window. They document verified archive intake, ordinary integration and plugin
+commands, 401 and unknown-outcome queue recovery, consent/identity protection,
+and local disable/uninstall retention.
+
+The unchanged ZIP remains package commit `24bf8d41f2cb6f748b88ba0a9da866037dfcf217`,
+implementation `5865e4b3ed50170280b2be7db12e3789547c3ada`, paired Memoro source
+`ede9d58984a27c65d0df9bb86f2d8c2bd504f82e` and immutable v1 contract
+`bb6a55e1f604d499fd954a948b13cb921c448ec6`. SHA-256
+`6118120c87a19b62749e86275d8e867432db8d0e9be8a912b8756230490816b4`.
+The guide is a docs-only companion to this archive; the archive's embedded
+documentation and package metadata remain historical immutable bytes.
+No new candidate was built. T150 editorial/static checks are recorded in the
+review evidence directory; independent review and T151 clean-vault install,
+upgrade, recovery and uninstall rehearsal remain outstanding. No native run,
+installation, publication, public license change or owner vault access.

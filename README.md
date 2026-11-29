@@ -4,6 +4,12 @@ Private development repository for a desktop Obsidian client of the Memoro local
 Write notes in Obsidian, send selected material to Memoro, and practice recall with
 a link back to the original note.
 
+## Install the private candidate
+
+Start with the [private installation, privacy and recovery guide](docs/INSTALL_PRIVATE.md).
+Obtain the verified 0.2.0 ZIP and its matching Memoro build through the private project.
+Use a disposable vault for qualification; the ZIP is not a Memoro OS installer.
+
 ## Status
 
 The 0.2.0 private candidate implements selection capture, source-only capture, explicit
@@ -12,9 +18,8 @@ relinking. Memoro owns learner-reviewed source updates and all learning history.
 only; there is no published release or community listing. M23 native/scale and learner
 acceptance are still pending; fast checks are not a substitute for those gates.
 
-See [private installation/privacy/recovery](docs/INSTALL_PRIVATE.md),
-[implementation evidence](docs/HANDOFF.md) and the immutable peer pair in
-[RELEASE_PAIR.json](docs/RELEASE_PAIR.json). Run `npm ci` then `npm run check` for fast
+For developers, see [implementation evidence](docs/HANDOFF.md), the immutable peer pair in
+[RELEASE_PAIR.json](docs/RELEASE_PAIR.json) and [protocol pin](docs/PROTOCOL_PIN.json). Run `npm ci` then `npm run check` for fast
 validation. From a clean committed checkout, `npm run package:candidate` builds a fixed-time
 ZIP, matching loose assets, candidate metadata and SHA256SUMS under `dist/` (Node >=24 and
 Python 3 required for packaging). Repeating with the same commit/toolchain produces the same
@@ -23,19 +28,21 @@ upstream-verified CI candidates; PR checks alone validate local hashes. CI build
 
 - Repository: https://github.com/apostoll13th/memoro-obsidian
 - Default branch: main. Working branch: feature/obsync.
-- Proposed display name: Memoro; proposed plugin ID: memoro-sync. Availability unverified.
+- Display name: Memoro; plugin ID: memoro-sync. Community directory availability is unverified.
 - Initial target: Obsidian desktop and Memoro on the same computer.
-- License/public visibility: not selected for distribution; decide in T150.
+- Distribution: private repository and manual installation (owner decision, T150).
+  The project remains UNLICENSED; public listing is deferred (T152).
 
 ## Canonical plan and contract
 
 The Memoro repository owns milestone/task numbers and the versioned API specification:
 
 - [M22–M24 plan and T132–T152 acceptance](https://github.com/apostoll13th/memoro/blob/feature/obsync/docs/04-planning/OBSIDIAN_SYNC_PLAN.md)
-- [Proposed ADR-0015](https://github.com/apostoll13th/memoro/blob/feature/obsync/docs/adr/0015-obsidian-integration.md)
+- [Accepted ADR-0015](https://github.com/apostoll13th/memoro/blob/feature/obsync/docs/adr/0015-obsidian-integration.md)
+- [T150/T152 acceptance and publication boundaries](https://github.com/apostoll13th/memoro/blob/feature/obsync/docs/04-planning/M23_M24_ACCEPTANCE.md#t150t152-publication-boundaries)
 - [Installation, development and publication guide](https://github.com/apostoll13th/memoro/blob/feature/obsync/docs/03-development/OBSIDIAN_PLUGIN_GUIDE.md)
 
-T133 freezes the contract before runtime work. Runtime releases must pin a protocol
+T133 froze the v1 contract before runtime work. Runtime releases must pin a protocol
 version and immutable contract-fixture revision instead of consuming moving branches.
 
 ## Implementation boundaries
@@ -44,15 +51,16 @@ The plugin owns explicit capture/follow approval and its device-local delivery q
 Memoro owns sources, version comparisons, learner-controlled changes, scheduling and history.
 T142–T146 are implemented with fast regression evidence. T147–T151 still require authorized
 native/scale, compatibility, learner and clean-vault validation before release acceptance.
-T152 publication additionally needs a license/visibility decision and owner account linkage.
+T152 public submission is deferred by the owner. Private installation and further acceptance
+are separate from public distribution.
 
 ## Installation model
 
-Manual beta installation will copy main.js, manifest.json and optional styles.css into
+For manual installation, extract the verified candidate so it places main.js and manifest.json into
 `<vault>/.obsidian/plugins/memoro-sync/` (or the configured alternative config folder),
 then reload and enable the plugin. A local development build produces main.js;
 private candidate files are generated under dist; public release assets are not available.
-Directory installation becomes possible only after release/submission/review.
+The current archive does not include styles.css. Community directory installation is not available.
 
 No real vault content, credentials, pairing tokens, private paths or user screenshots
 belong in this repository. First fixtures must use a disposable synthetic vault.
@@ -69,11 +77,12 @@ queue admission asks you to retry; only already queued work and approved observa
 have automatic retry owners. Waiting does not cancel sent commands or revoke permission.
 
 After restarting either app or an authorization failure, pair again. After transport loss,
-use Reconnect saved session (or Retry in the queue); the session token remains in memory.
-The status bar leaves Connected immediately; saved commands remain in the delivery queue. Matching connection/workspace identities
-can recover pending receipts and replay the original command. An operation from a
+use **Reconnect saved session** (or **Retry same operation** in the queue); the session token
+remains in memory until authorization is refused. A 401 requires fresh explicit pairing.
+The status bar leaves Connected immediately; saved commands remain in the delivery queue.
+Matching connection/workspace identities can recover pending receipts and replay the original command. An operation from a
 previous workspace/connection is never silently retargeted. **Cancel unsent** is
-available only before the first send. **Discard local tracking** does not undo or
+available only before the first send. **Discard local tracking…** does not undo or
 cancel an operation in Memoro; check Memoro before intentionally creating it again.
 **Export JSON** downloads the approved text and tracking information; keep it private.
 
@@ -101,7 +110,7 @@ receipt is shown as **Saved in Memoro**; unknown outcomes are shown only when no
 confirmation has been recovered. The local queue's last delivery is not learning truth.
 
 
-## Verified T140 candidate
+## Historical T140 candidate
 
 The private Linux manual candidate pins plugin `a88650d` to Memoro `ae5947f`.
 Both implementation CI runs passed; full Memoro Electron acceptance is 57/57 and
@@ -109,4 +118,4 @@ the extracted plugin ZIP passed offline/restart/lost-response recovery and revie
 [Candidate manifest and hashes](https://github.com/apostoll13th/memoro/blob/feature/obsync/docs/04-planning/T140_CANDIDATE.json)
 and [installation/evidence](https://github.com/apostoll13th/memoro/blob/feature/obsync/docs/04-planning/T140_CLOSEOUT.md)
 distinguish this private local artifact from a public release or directory listing.
-Whole-note following remains T142 and later implementation work.
+That historical artifact predates whole-note following. See the current private guide above.
