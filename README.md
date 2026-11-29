@@ -6,8 +6,10 @@ a link back to the original note.
 
 ## Install the private candidate
 
-Start with the [private installation, privacy and recovery guide](docs/INSTALL_PRIVATE.md).
-Obtain the verified 0.2.0 ZIP and its matching Memoro build through the private project.
+Start with the [private installation, privacy and recovery guide](docs/INSTALL_PRIVATE.md)
+(`INSTALL.md` inside the candidate ZIP).
+Obtain the 0.2.0 ZIP, matching separate SHA256SUMS and candidate.json, and the
+matching approved Memoro build through the private project.
 Use a disposable vault for qualification; the ZIP is not a Memoro OS installer.
 
 ## Status

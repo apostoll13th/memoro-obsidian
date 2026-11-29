@@ -10,8 +10,11 @@ checks. Do not replace an existing Memoro library or plugin device state just to
 Ask the private project maintainer for the matching Memoro artifact and the 0.2.0
 manual-install candidate:
 
-- Archive: `memoro-sync-0.2.0-candidate.zip`, source `24bf8d41f2cb6f748b88ba0a9da866037dfcf217`.
-- SHA-256: `6118120c87a19b62749e86275d8e867432db8d0e9be8a912b8756230490816b4`.
+- Archive: `memoro-sync-0.2.0-candidate.zip`, plus the matching separate
+  `SHA256SUMS` and `candidate.json` delivered by the private maintainer.
+- The candidate metadata names the exact packaging commit (`pluginCommit`) and
+  implementation (`pluginImplementationCommit`). This distinction matters when two
+  private candidates share version 0.2.0.
 - Paired Memoro source: `ede9d58984a27c65d0df9bb86f2d8c2bd504f82e` (0.1.0).
   See [RELEASE_PAIR.json](RELEASE_PAIR.json) and [PROTOCOL_PIN.json](PROTOCOL_PIN.json).
 
@@ -24,16 +27,24 @@ and Disconnect controls are the routes described here. Source inspection/progres
 review on this peer is still gated to a development build. The full learner compare/recovery
 rehearsal remains pending, and no environment switch is needed for ordinary HTTP pairing.
 
-Verify the ZIP before extracting it. In the directory containing the private archive:
+Earlier actual private native Stop qualification applies to its exact previous artifact.
+The queue keyboard-focus correction in this candidate has focused source/DOM evidence;
+actual installed-host keyboard and manual acceptance remain pending.
+
+Verify the ZIP before extracting it. Obtain the matching checksum manifest from the
+private maintainer alongside this particular archive. In the download directory:
 
 ```sh
-printf '%s  %s\n' '6118120c87a19b62749e86275d8e867432db8d0e9be8a912b8756230490816b4' 'memoro-sync-0.2.0-candidate.zip' | sha256sum -c -
+grep -E '^[0-9a-f]{64}  memoro-sync-0\.2\.0-candidate\.zip$' SHA256SUMS | sha256sum -c -
+grep -E '^[0-9a-f]{64}  candidate\.json$' SHA256SUMS | sha256sum -c -
 ```
 
-If the maintainer also supplied all loose assets and SHA256SUMS, run
-`sha256sum -c SHA256SUMS` in that directory. Stop if any expected checksum differs.
-The archive includes earlier copies of README and INSTALL; this updated guide accompanies
-the unchanged archive. No new ZIP has been built from this documentation revision.
+Both checks must report OK; stop if a checksum is missing or differs. Read the verified
+`candidate.json` and compare its source/peer metadata with the maintainer's approved
+candidate. If all loose assets are supplied, `sha256sum -c SHA256SUMS` verifies the full
+set. Do not reuse the checksum manifest from a different candidate with the same version.
+The ZIP's own hash is kept outside the archive so that this guide can be embedded without
+a circular checksum.
 
 ## Install and pair
 

@@ -2,6 +2,6 @@
   "memoroCommit": "ede9d58984a27c65d0df9bb86f2d8c2bd504f82e",
   "memoroVersion": "0.1.0",
   "pluginVersion": "0.2.0",
-  "acceptance": "Private owner item 41 queue layout correction: bounded Obsidian 1.13.4 CSS geometry and 91 focused plugin tests, typecheck, lint and build passed. Actual before-commit native qualification with desktop fixture 58cdad3 pending; the earlier after-commit result remains pinned to de4e612 and its previous ZIP. Private manual candidate only.",
-  "pluginImplementationCommit": "5865e4b3ed50170280b2be7db12e3789547c3ada"
+  "acceptance": "Private T148 queue keyboard focus correction: browserless DOM reproduction, 55 focused related tests, typecheck, scoped lint and build passed. Prior actual pending Stop before/after-commit results on private Desktop E2E 58cdad3 remain pinned to plugin package 24bf8d4 and its earlier ZIP. Actual installed-host keyboard, dark/light, narrow layout, complete manual and packaged pair qualification of this candidate remain pending.",
+  "pluginImplementationCommit": "4bafe389635bbc33645c796581d5d9de28796e7d"
 }

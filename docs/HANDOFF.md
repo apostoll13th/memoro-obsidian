@@ -641,3 +641,18 @@ connection and disconnect tests 55/55, typecheck, scoped lint, build and real
 browserless DOM counterexample/correction passed. Browserless host focus is
 modeled; physical keyboard, theme, narrow geometry and installed-host focus
 remain T148 native qualification. No new ZIP, repin or native launch.
+
+## T149 local keyboard candidate preparation (2026-11-29)
+
+The T148 keyboard implementation is 4bafe389635bbc33645c796581d5d9de28796e7d.
+A separate metadata/docs commit identifies it without moving the immutable
+protocol v1 or Memoro peer, version 0.2.0 or minimum Obsidian 1.13.4. The
+installation guide verifies the matching separately delivered checksum manifest
+and candidate metadata; no ZIP embeds its own hash. Earlier native before- and
+after-commit Stop evidence on desktop E2E 58cdad3 remains bound to original
+package source 24bf8d4 and its earlier ZIP. The new keyboard source has focused
+tests and browserless DOM proof. Actual installed-host keyboard, light/dark,
+narrow, private manual and packaged pair gates remain pending. Local candidate
+hashes and reproducibility evidence are kept with the separately delivered
+archive/manifest, not asserted by an embedded self-referential digest. No
+release, installation, version or protocol change.
