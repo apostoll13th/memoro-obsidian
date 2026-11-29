@@ -1,7 +1,7 @@
 {
-  "memoroCommit": "bb6a55e1f604d499fd954a948b13cb921c448ec6",
+  "memoroCommit": "ede9d58984a27c65d0df9bb86f2d8c2bd504f82e",
   "memoroVersion": "0.1.0",
   "pluginVersion": "0.2.0",
-  "acceptance": "2026-09-27 repeat review: full Memoro check passed once (768 tests / 123 files, typecheck, lint, boundary and runtime-cycle checks); plugin full check passed once (87 tests / 10 files, types, lint, build). Implemented; native pending. Private manual candidate only.",
-  "pluginImplementationCommit": "35fd628425cc10f5427f41c7806ce11e42cac5f3"
+  "acceptance": "Private owner item 41 queue layout correction: bounded Obsidian 1.13.4 CSS geometry and 91 focused plugin tests, typecheck, lint and build passed. Actual before-commit native qualification with desktop fixture 58cdad3 pending; the earlier after-commit result remains pinned to de4e612 and its previous ZIP. Private manual candidate only.",
+  "pluginImplementationCommit": "5865e4b3ed50170280b2be7db12e3789547c3ada"
 }
