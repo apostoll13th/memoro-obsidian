@@ -16,6 +16,13 @@ Notes v2 formalizes identityMode. Earlier 0.2.0 development builds wrote these e
 under v1; migration accepts that known shape as well as original v1 defaults. Every
 command/receipt/vault/duplicate-identity check runs before migration writes.
 
+The note registry has a dedicated 2,427,152-byte UTF-8 limit: the previous 2 MiB
+budget plus 33 bytes of `identityMode` metadata for each of at most 10,000 notes.
+Reads, normalized migration output and ordinary writes share this ceiling. A migration
+that would exceed it refuses before creating a backup or replacing the authoritative
+file. Previously migrated v2 registries within this ceiling can reopen without rewriting
+or confirming any identity. Other state files retain their existing limits.
+
 Migration creates a private, durable <file>.v<previous-version>-backup-<uuid> JSON recovery copy before
 atomically publishing the new file with fsync. It preserves pending and sent command IDs,
 command bodies, receipts and note IDs. T177 deliberately invalidates legacy head/digest caches. It does not grant consent or confirm
