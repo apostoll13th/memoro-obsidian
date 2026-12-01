@@ -1,7 +1,7 @@
 {
-  "memoroCommit": "ede9d58984a27c65d0df9bb86f2d8c2bd504f82e",
+  "memoroCommit": "e3247d0a36911d86c44f98c78a15b2b25988a83a",
   "memoroVersion": "0.1.0",
   "pluginVersion": "0.2.0",
-  "acceptance": "Private T148 discard confirmation layout correction: 55 focused tests, typecheck, lint and build passed. Keyboard and closed authority on 58cdad3 passed with previous 4ca198b ZIP, which showed a narrow confirmation scrollbar. New package awaits targeted installed-host keyboard and geometry rerun; T147 scale, wider T148, T151 and packaged pair acceptance remain separate. Private only.",
-  "pluginImplementationCommit": "452ea1ae126c304e33d43bc4cb1114d4d25bdce5"
+  "acceptance": "Private candidate for the bounded note-registry migration and reopen fix. All 150 plugin tests passed, including the existing oversize v2, near-limit v1 migration, key preservation and refusal before replacement. Installed-host and owner acceptance of the new ZIP remain open.",
+  "pluginImplementationCommit": "c3a222be3178d5251988afc08e4477f3dea9381f"
 }

@@ -1,5 +1,9 @@
 # Implementation handoff
 
+## Private note registry correction (2026-12-01)
+
+The registry can reopen a v2 file written by the earlier migration above 2 MiB. The registry reader, migration and normal writes share a 2,427,152-byte ceiling. The 9,000-record case retained its identities, session confirmation semantics and migration backup. The full plugin check passed 150 tests. The [release pair](RELEASE_PAIR.json) identifies the candidate. Installed-host migration and final owner acceptance remain open.
+
 ## ADR-0028 amendment correction (2026-09-27)
 
 First capture acknowledgement establishes the initial cached head; later captures retain
