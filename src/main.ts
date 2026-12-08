@@ -43,6 +43,9 @@ export default class MemoroPlugin extends Plugin {
   private releaseOutbox: (() => Promise<void>) | undefined;
   private unloaded = false;
   private inventoryGeneration = 0;
+  private pendingInventoryGeneration: number | undefined;
+  private inventoryTimer: ReturnType<typeof setTimeout> | undefined;
+  private inventoryRunning = false;
   private propertyPaths = new Map<string, string>();
   private modal: Modal | undefined;
   private showModal(modal: Modal): void { this.modal?.close(); this.modal = modal; modal.open(); }
@@ -82,7 +85,7 @@ export default class MemoroPlugin extends Plugin {
         return { text, path: file.path, title: file.basename };
       },
     });
-    const refreshInventory = () => { this.propertyPaths.clear(); const generation = ++this.inventoryGeneration; void this.refreshProperties(generation); };
+    const refreshInventory = () => this.requestInventory();
     this.registerEvent(this.app.metadataCache.on('changed', refreshInventory));
     this.registerEvent(this.app.metadataCache.on('resolved', refreshInventory));
     this.registerEvent(this.app.vault.on('create', refreshInventory));
@@ -90,7 +93,7 @@ export default class MemoroPlugin extends Plugin {
     this.registerEvent(this.app.vault.on('rename', refreshInventory));
     refreshInventory();
     this.registerEvent(this.app.vault.on('modify', file => {
-      this.propertyPaths.clear(); this.inventoryGeneration++;
+      this.invalidateInventory();
       const identity = this.registry?.lookup(file.path); if (identity) this.observer?.changed(identity.noteId);
     }));
     this.addCommand({ id: 'follow-scope', name: 'Preview notes to follow by folder or tag', callback: () => {
@@ -144,7 +147,7 @@ export default class MemoroPlugin extends Plugin {
       throw new Error('Disconnect before recovering a moved vault.');
     }
     this.unloaded = true;
-    this.inventoryGeneration++;
+    this.cancelInventory();
     this.observer?.dispose(); this.observer = undefined;
     this.outbox?.dispose(); this.outbox = undefined;
     this.registry?.close(); this.registry = undefined;
@@ -157,13 +160,48 @@ export default class MemoroPlugin extends Plugin {
     await device.recoverMovedVault(previousPath);
   }
 
+  private invalidateInventory(): void {
+    // An edit can invalidate cached metadata before its replacement is ready.
+    this.propertyPaths.clear();
+    this.inventoryGeneration++;
+    this.pendingInventoryGeneration = undefined;
+  }
+  private requestInventory(): void {
+    this.invalidateInventory();
+    if (this.unloaded) return;
+    this.pendingInventoryGeneration = this.inventoryGeneration;
+    this.scheduleInventory();
+  }
+  private scheduleInventory(): void {
+    if (this.unloaded || this.inventoryRunning || this.inventoryTimer !== undefined || this.pendingInventoryGeneration === undefined) return;
+    this.inventoryTimer = setTimeout(() => {
+      this.inventoryTimer = undefined;
+      const generation = this.pendingInventoryGeneration;
+      if (this.unloaded || generation === undefined) return;
+      this.pendingInventoryGeneration = undefined;
+      this.inventoryRunning = true;
+      void this.refreshProperties(generation).finally(() => {
+        this.inventoryRunning = false;
+        this.scheduleInventory();
+      });
+    }, 0);
+  }
+  private cancelInventory(): void {
+    this.invalidateInventory();
+    clearTimeout(this.inventoryTimer);
+    this.inventoryTimer = undefined;
+  }
+
   private async refreshProperties(generation: number): Promise<void> {
     try {
       const files = this.app.vault.getMarkdownFiles();
       if (files.length > 10000) return;
-      const metadata = files.map(file => { const cache = this.app.metadataCache.getFileCache(file);
-        return { path: file.path, ready: cache !== null, identity: cache?.frontmatter?.['memoro_id'] as unknown }; });
-      const unique = await uniqueNoteIdentities(metadata, () => !this.unloaded && this.inventoryGeneration === generation);
+      // Read metadata inside the existing cancellable batches, rather than mapping
+      // the whole vault synchronously before the first generation check.
+      const unique = await uniqueNoteIdentities(files, file => {
+        const cache = this.app.metadataCache.getFileCache(file);
+        return { path: file.path, ready: cache !== null, identity: cache?.frontmatter?.['memoro_id'] as unknown };
+      }, () => !this.unloaded && this.inventoryGeneration === generation);
       if (this.unloaded || this.inventoryGeneration !== generation) return;
       this.propertyPaths = unique;
       for (const record of this.follows?.list() ?? []) {
@@ -178,7 +216,7 @@ export default class MemoroPlugin extends Plugin {
     } catch { /* Incomplete or ambiguous inventory retains no property authority. */ }
   }
   onunload(): void {
-    this.unloaded = true; this.modal?.close(); this.modal = undefined;
+    this.unloaded = true; this.cancelInventory(); this.modal?.close(); this.modal = undefined;
     this.observer?.dispose(); this.observer = undefined;
     this.confirmedFiles.clear();
     this.outbox?.dispose(); this.outbox = undefined;

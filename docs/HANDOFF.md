@@ -1,5 +1,32 @@
 # Implementation handoff
 
+## Startup metadata inventory work (2026-12-08)
+
+T147's real December 1 installed-host startup recorded 19,777 generation changes
+for 10,000 notes and 100 IDs in 47,805 ms, including host indexing. The plugin
+formerly read all metadata synchronously before its cancellable uniqueness pass
+on every invalidation. A single event-loop scheduled pass now consumes only the
+latest requested generation, with one active pass at a time. Metadata reads run
+inside the existing 100-note cancellation batches. Every invalidation clears the
+property proof immediately; a modify without a ready metadata event drops the
+pending request. Shutdown/recovery retires scheduled and active work. No consent
+or observation admission changes follow from inventory completeness.
+
+A synthetic host using the normal plugin onload and registered event handlers at
+10,000 files/100 IDs measured 340,000 metadata reads and 34 concurrent unfinished
+passes for 34 startup notifications on the base. The same burst now makes one
+pass, 10,000 reads and no whole-vault metadata read before yielding. During a
+later active pass followed by eight additional notifications, cumulative work
+is 20,100 reads in three passes (one active at any time), compared with 430,000
+reads in 43 passes on the base. No note body was read in the measurement. Tests
+also exercise immediate revoke, modify cancellation, incomplete and duplicate
+metadata, the count cap, shutdown, existing queued/remote permission ordering,
+and a valid later refresh. The full plugin check passed 161 tests, typecheck,
+lint and build; both immutable upstream protocol pins pass. Evidence is in
+`~/.local/state/memoro/orchestration/20261208-two-hours/inventory-work/`.
+Installed-host performance and paired candidate acceptance remain open.
+
+
 ## Private follow-state read correction (2026-12-08)
 
 Existing null follow state is preserved on disk. Only a missing file initializes an empty state. Regression checks cover missing and malformed state and durable reopen. The full plugin check passed 156 tests. The [release pair](RELEASE_PAIR.json) pins the candidate. See the package receipts for installed-host coverage.

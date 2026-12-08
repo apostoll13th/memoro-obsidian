@@ -54,11 +54,11 @@ it('coalesces only unsent observations, preserving explicit captures and sent bo
 });
 it('fails closed on partial metadata, duplicate IDs, oversized inventories and invalidated passes', async () => {
   const id = randomUUID();
-  expect(await uniqueNoteIdentities([{ path: 'A.md', identity: id, ready: true }, { path: 'B.md', identity: id, ready: true }], () => true)).toEqual(new Map());
-  await expect(uniqueNoteIdentities([{ path: 'A.md', identity: id, ready: false }], () => true)).rejects.toThrow('complete');
-  await expect(uniqueNoteIdentities(Array.from({ length: 10001 }, () => ({ path: 'A', ready: true, identity: undefined })), () => true)).rejects.toThrow('10,000');
+  expect(await uniqueNoteIdentities([{ path: 'A.md', identity: id, ready: true }, { path: 'B.md', identity: id, ready: true }], note => note, () => true)).toEqual(new Map());
+  await expect(uniqueNoteIdentities([{ path: 'A.md', identity: id, ready: false }], note => note, () => true)).rejects.toThrow('complete');
+  await expect(uniqueNoteIdentities(Array.from({ length: 10001 }, () => ({ path: 'A', ready: true, identity: undefined })), note => note, () => true)).rejects.toThrow('10,000');
   let active = true;
-  await expect(uniqueNoteIdentities(Array.from({ length: 101 }, (_, index) => ({ path: `${index}`, ready: true, identity: undefined })), () => active, async () => { active = false; })).rejects.toThrow('changed');
+  await expect(uniqueNoteIdentities(Array.from({ length: 101 }, (_, index) => ({ path: `${index}`, ready: true, identity: undefined })), note => note, () => active, async () => { active = false; })).rejects.toThrow('changed');
 });
 it.each([false, true])('observes confirmed text, fences late reads and reconciles once after migration=%s', async (migrated) => {
   const f = fixture(); const delivered: unknown[] = [];
