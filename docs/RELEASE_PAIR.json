@@ -1,7 +1,7 @@
 {
-  "memoroCommit": "d2984d8fae100f41752d7f7646a96a05a8f0340b",
+  "memoroCommit": "aa7e459ce16290119539b350c2737a54b255937d",
   "memoroVersion": "0.1.0",
   "pluginVersion": "0.2.0",
-  "acceptance": "Private pair for the paged deck assignment selector and offline build. Plugin implementation unchanged. Owner acceptance remains separate.",
+  "acceptance": "Private candidate for stable new Markdown Note identities. The companion implementation is unchanged. Participant and publication acceptance remain open.",
   "pluginImplementationCommit": "d33530462e802b606bc0cdc6f9b85c5fdd44e4fa"
 }
