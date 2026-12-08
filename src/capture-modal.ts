@@ -20,7 +20,8 @@ export class CaptureModal extends Modal {
     const destination = this.outbox.store.savedOwner();
     this.contentEl.createEl('p', { text: destination ? `Destination: ${destination.workspaceLabel}. If unavailable, delivery waits for reconnection to this workspace.` : 'Connect to Memoro once before approving captures.' });
     this.contentEl.createEl('p', { text: 'Only this plain-text snapshot is sent: the selected passage and up to 256 surrounding characters on each side. Markdown syntax stays literal; embeds are not expanded. Your note is not modified.' });
-    this.contentEl.createEl('pre', { text: this.preview.snapshot, attr: { 'aria-label': 'Exact snapshot preview' } });
+    const snapshot = this.contentEl.createEl('pre', { text: this.preview.snapshot, attr: { 'aria-label': 'Exact snapshot preview' } });
+    Object.assign(snapshot.style, { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' });
     const existing = this.registry.lookup(this.originalPath);
     let choice: 'same' | 'different' | '' = existing?.confirmed ? 'same' : existing ? '' : 'different';
     let enrolledId: string | undefined;
