@@ -1,5 +1,29 @@
 # Implementation handoff
 
+## Private Follow state refusal correction (2026-12-08)
+
+On base `105fd69a`, a stored JSON `null` was interpreted as an absent Follow
+store, allowing the next ordinary consent preparation to overwrite it. Only the
+absence sentinel returned by the existing private JSON reader now initializes
+an empty store. Existing values must pass the established v1 envelope validation
+before any Follow store or ordinary consent write can proceed. No format migration
+or protocol change is needed.
+
+The focused regression on the base reproduced both the unexpected successful load
+and replacement of the original `null` bytes during `prepare`. All six cases pass
+with the correction: existing null (including whitespace), unsupported version,
+invalid envelope, scalar, invalid JSON and genuine absence followed by durable
+preparation, reopen and rename. Refused fixtures retain the original bytes and
+contain no additional files. The full offline `npm run check` passed all 156 tests
+in 12 files, typecheck, lint and build. Both immutable upstream protocol pins pass.
+Evidence: `~/.local/state/memoro/orchestration/20261208-two-hours/follow/` in
+`regression-red.log`, `regression-green.log`, `plugin-check.log` and `protocol-pin.log`.
+This is a local source correction for independent review. The December 1 release
+pair metadata and frozen ZIP still identify their original candidate. No native
+Obsidian launch, packaging, delivery or promotion occurred. Installed-host and
+owner acceptance remain open.
+
+
 ## Private note registry correction (2026-12-01)
 
 The registry can reopen a v2 file written by the earlier migration above 2 MiB. The registry reader, migration and normal writes share a 2,427,152-byte ceiling. The 9,000-record case retained its identities, session confirmation semantics and migration backup. The full plugin check passed 150 tests. The [release pair](RELEASE_PAIR.json) identifies the candidate. Installed-host migration and final owner acceptance remain open.

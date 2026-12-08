@@ -3,10 +3,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { OutboxStore } from '../src/outbox';
+import { FollowStore } from '../src/follow-store';
+import { obsidianEnrollmentCommandSchema } from '../src/obsidian-enrollment';
 import { NoteRegistry } from '../src/note-registry';
 import { readPrivateJson } from '../src/device-state';
 import { obsidianCommandSchema } from '../src/protocol-v1';
 import fixture from './fixtures/obsidian-v1.json';
+import enrollmentFixture from './fixtures/obsidian-enrollment-v1.json';
 
 const command = obsidianCommandSchema.parse(fixture);
 it('upgrades legacy pending delivery without changing sent intent and preserves a recovery copy', () => {
@@ -46,6 +49,48 @@ it.each(['outbox', 'notes'])('refuses future %s versions without overwriting or 
       .toThrow('unsupported state format');
     expect(readFileSync(path, 'utf8')).toBe(original);
     expect(readdirSync(root)).toHaveLength(1);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+const followCommand = obsidianEnrollmentCommandSchema.parse(enrollmentFixture);
+
+it.each([
+  ['null', ' \nnull\t\n'],
+  ['unsupported version', '{"version":2,"records":[],"pending":[]}'],
+  ['invalid envelope', '{"version":1,"records":[],"pending":null}'],
+  ['scalar', 'false'],
+  ['invalid JSON', '{"version":1,'],
+])('refuses existing %s Follow state on load and before preparing consent', (_, original) => {
+  const root = mkdtempSync(join(tmpdir(), 'memoro-follow-invalid-'));
+  try {
+    const path = join(root, `follows-${command.origin.vaultId}.json`);
+    writeFileSync(path, original);
+    expect.soft(() => new FollowStore(root, command.origin.vaultId)).toThrow();
+    expect.soft(readFileSync(path, 'utf8')).toBe(original);
+    expect.soft(() => new FollowStore(root, command.origin.vaultId).prepare(followCommand, 'Note.md')).toThrow();
+    expect(readFileSync(path, 'utf8')).toBe(original);
+    expect(readdirSync(root)).toEqual([`follows-${command.origin.vaultId}.json`]);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+it('initializes an absent Follow store and reopens durably prepared consent', () => {
+  const root = mkdtempSync(join(tmpdir(), 'memoro-follow-absent-'));
+  try {
+    const vaultId = command.origin.vaultId;
+    const path = join(root, `follows-${vaultId}.json`);
+    const store = new FollowStore(root, vaultId);
+    expect(store.list()).toEqual([]);
+    expect(store.pending()).toEqual([]);
+    expect(readdirSync(root)).toEqual([]);
+    store.prepare(followCommand, 'Note.md');
+    const saved = readFileSync(path, 'utf8');
+    store.close();
+    const reopened = new FollowStore(root, vaultId);
+    expect(reopened.list()).toEqual([]);
+    expect(reopened.pending()).toEqual([{ command: followCommand, path: 'Note.md' }]);
+    expect(readFileSync(path, 'utf8')).toBe(saved);
+    reopened.renameHints('Note.md', 'Renamed.md');
+    expect(new FollowStore(root, vaultId).pending()).toEqual([{ command: followCommand, path: 'Renamed.md' }]);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 

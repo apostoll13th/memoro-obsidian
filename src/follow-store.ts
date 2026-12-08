@@ -14,7 +14,8 @@ export class FollowStore {
   private closed = false;
   constructor(directory: string, private readonly vaultId: string) {
     this.path = join(directory, `follows-${z.uuid().parse(vaultId)}.json`);
-    this.value = envelope.parse(readPrivateJson(this.path) ?? { version: 1, records: [], pending: [] });
+    const stored = readPrivateJson(this.path);
+    this.value = envelope.parse(stored === undefined ? { version: 1, records: [], pending: [] } : stored);
     if (this.value.records.some(item => item.enrollment.vaultId !== vaultId) ||
       new Set(this.value.records.map(item => item.enrollment.noteId)).size !== this.value.records.length) throw new Error('Conflicting followed note identities');
   }
