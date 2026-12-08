@@ -1,5 +1,9 @@
 # Implementation handoff
 
+## Private follow-state read correction (2026-12-08)
+
+Existing null follow state is preserved on disk. Only a missing file initializes an empty state. Regression checks cover missing and malformed state and durable reopen. The full plugin check passed 156 tests. The [release pair](RELEASE_PAIR.json) pins the candidate. See the package receipts for installed-host coverage.
+
 ## Private Follow state refusal correction (2026-12-08)
 
 On base `105fd69a`, a stored JSON `null` was interpreted as an absent Follow

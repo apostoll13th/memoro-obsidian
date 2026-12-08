@@ -1,7 +1,7 @@
 {
-  "memoroCommit": "e3247d0a36911d86c44f98c78a15b2b25988a83a",
+  "memoroCommit": "e4e38f204403f237a61b642a9388b99ebd149205",
   "memoroVersion": "0.1.0",
   "pluginVersion": "0.2.0",
-  "acceptance": "Private candidate for the bounded note-registry migration and reopen fix. All 150 plugin tests passed, including the existing oversize v2, near-limit v1 migration, key preservation and refusal before replacement. Installed-host and owner acceptance of the new ZIP remain open.",
-  "pluginImplementationCommit": "c3a222be3178d5251988afc08e4477f3dea9381f"
+  "acceptance": "Private source candidate. An existing null follow-state file is preserved and reported as unreadable. The full plugin check passed 156 tests. Previous-pair installed registry coverage is recorded separately. Owner and exact new paired package acceptance remain open.",
+  "pluginImplementationCommit": "80ca31ef0bf1d1aad743b2efb9741beb4cdd748f"
 }
