@@ -2,6 +2,6 @@
   "memoroCommit": "e4e38f204403f237a61b642a9388b99ebd149205",
   "memoroVersion": "0.1.0",
   "pluginVersion": "0.2.0",
-  "acceptance": "Private source candidate. An existing null follow-state file is preserved and reported as unreadable. The full plugin check passed 156 tests. Previous-pair installed registry coverage is recorded separately. Owner and exact new paired package acceptance remain open.",
-  "pluginImplementationCommit": "80ca31ef0bf1d1aad743b2efb9741beb4cdd748f"
+  "acceptance": "Private inventory refresh and manual upgrade candidate. The ordinary plugin event burst regression measured 10,000 startup metadata reads across one scan and immediate invalidation on change. Full plugin source checks passed 161 cases. The candidate includes updated offline installation and same-version upgrade instructions. Exact packaged and owner acceptance are tracked separately.",
+  "pluginImplementationCommit": "d33530462e802b606bc0cdc6f9b85c5fdd44e4fa"
 }
