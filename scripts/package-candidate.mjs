@@ -22,13 +22,33 @@ const candidate = { ...pair, pluginCommit, protocolVersion: 1, minimumObsidian: 
   sourceCommitDate: execFileSync('git', ['show', '-s', '--format=%cI', pluginCommit], { encoding: 'utf8' }).trim() };
 const candidateBytes = Buffer.from(JSON.stringify(candidate, null, 2) + '\n');
 writeFileSync(join(directory, 'candidate.json'), candidateBytes);
+// The source README has checkout-relative links. Keep the same installed layout
+// while making its installation and metadata links resolve inside the ZIP.
+const packagedReadme = readFileSync('README.md', 'utf8')
+  .replaceAll('](docs/INSTALL_PRIVATE.md)', '](INSTALL.md)')
+  .replace('\n(`INSTALL.md` inside the candidate ZIP).', '.')
+  .replaceAll('](docs/RELEASE_PAIR.json)', '](RELEASE_PAIR.json)')
+  .replaceAll('](docs/PROTOCOL_PIN.json)', '](PROTOCOL_PIN.json)')
+  .replace('[implementation evidence](docs/HANDOFF.md)', 'implementation evidence (`docs/HANDOFF.md`)')
+  .replace('[Private CI upstream setup](docs/CI_PRIVATE_UPSTREAM.md)', 'Private CI upstream setup (`docs/CI_PRIVATE_UPSTREAM.md`)');
 const files = [
   ['main.js', 'main.js'], ['manifest.json', 'manifest.json'], ['versions.json', 'versions.json'],
   ['README.md', 'README.md'], ['docs/INSTALL_PRIVATE.md', 'INSTALL.md'],
   ['docs/PROTOCOL_PIN.json', 'PROTOCOL_PIN.json'], ['docs/RELEASE_PAIR.json', 'RELEASE_PAIR.json'],
   ['node_modules/zod/LICENSE', 'THIRD_PARTY_LICENSES/zod.txt'],
-].map(([source, target]) => ({ name: `${manifest.id}/${target}`, data: readFileSync(source).toString('base64') }));
+].map(([source, target]) => ({ name: `${manifest.id}/${target}`,
+  data: (source === 'README.md' ? Buffer.from(packagedReadme) : readFileSync(source)).toString('base64') }));
 files.push({ name: `${manifest.id}/candidate.json`, data: candidateBytes.toString('base64') });
+// Relative document links must resolve to an entry actually shipped alongside
+// the README or install guide. Fragment-only links stay within the document.
+const shippedNames = new Set(files.map(file => file.name));
+for (const file of files.filter(file => file.name.endsWith('.md'))) {
+  const markdown = Buffer.from(file.data, 'base64').toString('utf8');
+  for (const [, target] of markdown.matchAll(/\]\(([^)\s]+)\)/g)) {
+    if (target.startsWith('#') || /^https?:\/\//.test(target)) continue;
+    assert.ok(shippedNames.has(`${manifest.id}/${target.split('#')[0]}`), `Broken packaged link in ${file.name}: ${target}`);
+  }
+}
 const archiveName = `memoro-sync-${manifest.version}-candidate.zip`;
 execFileSync('python3', ['-c', `
 import base64,json,sys,zipfile

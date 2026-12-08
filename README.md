@@ -20,9 +20,9 @@ relinking. Memoro owns learner-reviewed source updates and all learning history.
 only; there is no published release or community listing. M23 native/scale and learner
 acceptance are still pending; fast checks are not a substitute for those gates.
 
-For developers, see [implementation evidence](docs/HANDOFF.md), the immutable peer pair in
-[RELEASE_PAIR.json](docs/RELEASE_PAIR.json) and [protocol pin](docs/PROTOCOL_PIN.json). Run `npm ci` then `npm run check` for fast
-validation. From a clean committed checkout, `npm run package:candidate` builds a fixed-time
+For developers working in the source repository, see [implementation evidence](docs/HANDOFF.md),
+the immutable peer pair in [RELEASE_PAIR.json](docs/RELEASE_PAIR.json) and
+[protocol pin](docs/PROTOCOL_PIN.json). Run `npm ci` then `npm run check` for fast validation. From a clean committed checkout, `npm run package:candidate` builds a fixed-time
 ZIP, matching loose assets, candidate metadata and SHA256SUMS under `dist/` (Node >=24 and
 Python 3 required for packaging). Repeating with the same commit/toolchain produces the same
 archive. [Private CI upstream setup](docs/CI_PRIVATE_UPSTREAM.md) is required for
@@ -58,10 +58,13 @@ are separate from public distribution.
 
 ## Installation model
 
-For manual installation, extract the verified candidate so it places main.js and manifest.json into
-`<vault>/.obsidian/plugins/memoro-sync/` (or the configured alternative config folder),
-then reload and enable the plugin. A local development build produces main.js;
-private candidate files are generated under dist; public release assets are not available.
+For a fresh manual installation, extract the archive's top-level `memoro-sync` directory
+into `<vault>/.obsidian/plugins/` (or the configured alternative config folder's plugins
+directory), so main.js and manifest.json are in the same `memoro-sync` directory.
+Then reload and enable the plugin. For an existing installation, follow the manual
+update and reinstall steps in the private guide linked above. A local development build
+produces main.js. Private candidate files are generated under dist. Public release assets are
+not available.
 The current archive does not include styles.css. Community directory installation is not available.
 
 No real vault content, credentials, pairing tokens, private paths or user screenshots

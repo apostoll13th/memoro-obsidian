@@ -15,17 +15,24 @@ manual-install candidate:
 - The candidate metadata names the exact packaging commit (`pluginCommit`) and
   implementation (`pluginImplementationCommit`). This distinction matters when two
   private candidates share version 0.2.0.
-- Paired Memoro source: `ede9d58984a27c65d0df9bb86f2d8c2bd504f82e` (0.1.0).
-  See [RELEASE_PAIR.json](RELEASE_PAIR.json) and [PROTOCOL_PIN.json](PROTOCOL_PIN.json).
+- Paired Memoro source and version: read `memoroCommit` and `memoroVersion` in the
+  verified `candidate.json` and check that they agree with
+  [RELEASE_PAIR.json](RELEASE_PAIR.json).
+  Use the matching Memoro artifact approved by the maintainer. Displayed app versions
+  alone cannot identify a particular private candidate.
+- [PROTOCOL_PIN.json](PROTOCOL_PIN.json) records the separate, immutable v1
+  contract and fixtures.
 
 The peer metadata and protocol v1 pin identify the reviewed source contract. They do
 not establish that every Memoro 0.1.0 package or the complete M23–M24 workflow is qualified.
 Use only the exact approved Memoro build supplied for your rehearsal. The separate private
 E2E management window (Connections, Revoke and Followed notes lists) is not exposed by
 ordinary exact32 Desktop startup; the normal integration, pairing, plugin-side Follow/Stop
-and Disconnect controls are the routes described here. Source inspection/progressive
-review on this peer is still gated to a development build. The full learner compare/recovery
-rehearsal remains pending, and no environment switch is needed for ordinary HTTP pairing.
+and Disconnect controls are the routes described here. The ordinary Sources workspace
+exposes global Source version inspection, comparison and explicit decisions.
+Contextual source acquisition/editor evidence and progressive review remain
+development-gated. Full learner and paired recovery acceptance remains separate.
+Ordinary HTTP pairing requires no development environment switch.
 
 Earlier actual private native Stop qualification applies to its exact previous artifact.
 The queue keyboard-focus correction in this candidate has focused source/DOM evidence;
@@ -48,9 +55,12 @@ a circular checksum.
 
 ## Install and pair
 
-1. Extract the verified ZIP into a disposable vault's configured plugin folder. The result
-   must be `<vault>/<config-folder>/plugins/memoro-sync/main.js` plus manifest.json, not a
-   double nested memoro-sync directory. The usual config folder is `.obsidian`.
+1. For a fresh installation, extract the archive's top-level `memoro-sync` directory
+   into the vault's `<vault>/<config-folder>/plugins/` directory. The usual config
+   folder is `.obsidian`. The resulting path is
+   `<vault>/<config-folder>/plugins/memoro-sync/main.js`, with manifest.json alongside.
+   For an existing installation, follow the
+   [manual update procedure](#manually-update-or-reinstall-a-private-candidate).
 2. Reload Obsidian and enable Memoro in Community plugins. Launch the supplied matching
    Memoro build. The ZIP contains the plugin, not a Memoro OS installer.
 3. In Memoro, open Settings → Obsidian and select **Enable local integration**. For whole-note
@@ -68,6 +78,48 @@ a circular checksum.
    rich content.
 6. Run **Memoro: Open delivery queue** to check the receipt. Use the recovery actions below
    after a lost reply before creating a replacement capture.
+
+## Manually update or reinstall a private candidate
+
+1. Verify the new archive and candidate.json against the matching SHA256SUMS and
+   approved pair as above. Two private candidates may both display 0.2.0. Record
+   the verified `pluginCommit` and ZIP checksum. Extract the verified archive into
+   a private staging directory containing one `memoro-sync` directory with
+   main.js and manifest.json at its root.
+2. In the existing vault, open **Memoro: Open delivery queue**. Keep confirmed
+   receipts and unresolved operations for recovery. If needed, export the queue
+   privately. Disable Memoro in Community plugins and allow the disabled choice
+   to persist. Quit Obsidian completely and close all other instances using the
+   device state before making a backup or replacing files.
+3. With all instances closed, make a private copy of the complete device state at
+   `$XDG_STATE_HOME/memoro-obsidian` or `~/.local/state/memoro-obsidian`, and the
+   previously installed plugin directory. Preserve private permissions and keep
+   the prior verified ZIP. These copies may contain approved note text.
+4. Replace the known old plugin files with the exact files from staging, including
+   metadata, documentation and the shipped license subdirectory. If unexpected
+   files exist, preserve them and inspect the directory before proceeding.
+   Keep the same plugin directory and vault identity. Only change plugin files.
+   The resulting layout is `<vault>/<config-folder>/plugins/memoro-sync/main.js`
+   with manifest.json alongside.
+5. Reopen Obsidian and explicitly enable Memoro in Community plugins. Before
+   pairing, open the delivery queue. An existing **Saved in Memoro** receipt can
+   be read offline. A sent operation without a receipt remains uncertain.
+   **Return to source** lets you explicitly confirm the same linked note after
+   restart. Review the retained tracking before intentionally sending or
+   discarding any operation. An upgrade alone requires no new capture or retry.
+6. Quit and reopen once more to verify the enabled choice and retained tracking.
+   Pair with the approved workspace when ready. If the original connection is
+   unavailable, resolve old tracking as described in Recovery and support. A
+   changed connection never silently retargets the old command.
+
+For recovery from a failed update, prefer reinstalling the last compatible
+verified plugin files while preserving current device state. Restoring a
+pre-upgrade device-state copy is a deliberate rollback to the earlier state.
+Export and reconcile newer queued work and sent commands first. Restore a
+matching complete state copy only with all instances closed. Keep the newer copy
+until work is reconciled. Never mix newer queue or consent files with older note
+identities or edit state version fields to force a downgrade. A local restore
+does not undo an operation in Memoro.
 
 ## Storage, privacy and removal
 
@@ -104,8 +156,8 @@ registry mode writes no note properties and requires identity confirmation after
   memoro-sync directory after disabling. Keep the device state for recovery; deleting it
   separately loses local queue and identity evidence. The plugin has no automatic purge.
 - Do not downgrade Memoro's schema in place. Retain a verified compatible pre-upgrade
-  backup. For developer details on retained device state and deliberate rollback, see
-  [DEVICE_STATE_FORMATS.md](DEVICE_STATE_FORMATS.md).
+  backup. The version-matched developer document `docs/DEVICE_STATE_FORMATS.md`
+  is available in the private source repository or from the maintainer.
 
 ## Recovery and support
 
@@ -160,5 +212,8 @@ Recovery reuses saved identities and queued operations without copying their con
 It refuses to overwrite any state already saved under the new identity; reconcile that
 work separately. Reload the plugin after the attempt, pair again, and confirm linked notes.
 If interrupted, retry at the same new path. The former location stays retired, so a later
-copy there cannot silently inherit approved work. See [DEVICE_STATE_FORMATS.md](DEVICE_STATE_FORMATS.md) for retained
-binding backups and rollback restrictions. This is a Linux-only device-local operation.
+copy there cannot silently inherit approved work. Recovery retains private binding
+backups. Before any rollback, reconcile outstanding operations and restore only one
+active binding. Never edit binding version fields. The developer document named in
+Storage, privacy and removal describes the full binding format. This is a Linux-only
+device-local operation.

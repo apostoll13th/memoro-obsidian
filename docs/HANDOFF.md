@@ -735,3 +735,20 @@ paths. Actual installed-host geometry and keyboard qualification of this new
 package require the targeted fresh-vault rerun; no earlier artifact's evidence
 is inherited as a pass. T147 scale, wider T148 compatibility and learner
 acceptance, T151 manual rehearsal and packaged pair acceptance remain separate.
+
+## T150 manual installation and update guidance (2026-12-08)
+
+The private guide now reads the paired source/version from verified candidate
+metadata, describes ordinary global Sources separately from development-gated
+contextual acquisition and progressive review, and gives the correct parent
+directory for archive extraction. A closed-instance same-version update/reinstall
+procedure preserves private state, original identifiers and sent/uncertain
+tracking and explains offline receipt display and deliberate rollback. Developer
+state-format details remain in the source repository; the installed guide is
+self-contained for the maintenance route.
+
+The candidate packager rewrites only checkout-relative README entry points for
+the existing archive layout and rejects dangling packaged relative links. No
+runtime, protocol, device-state format, version, release-pair metadata or archive
+member layout changes. Native upgrade, learner and paired-package acceptance
+remain separate.
