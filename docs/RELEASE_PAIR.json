@@ -1,7 +1,7 @@
 {
-  "memoroCommit": "d0597c5d7f52589089c8784ce6a0db8ab4e51824",
+  "memoroCommit": "d2984d8fae100f41752d7f7646a96a05a8f0340b",
   "memoroVersion": "0.1.0",
   "pluginVersion": "0.2.0",
-  "acceptance": "Private pair for ordinary desktop qualification. Plugin implementation unchanged since December 8 morning. Exact new pair package and owner acceptance tracked separately.",
+  "acceptance": "Private pair for the paged deck assignment selector and offline build. Plugin implementation unchanged. Owner acceptance remains separate.",
   "pluginImplementationCommit": "d33530462e802b606bc0cdc6f9b85c5fdd44e4fa"
 }
