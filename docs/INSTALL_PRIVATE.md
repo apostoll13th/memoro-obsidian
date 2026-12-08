@@ -61,9 +61,13 @@ a circular checksum.
    `<vault>/<config-folder>/plugins/memoro-sync/main.js`, with manifest.json alongside.
    For an existing installation, follow the
    [manual update procedure](#manually-update-or-reinstall-a-private-candidate).
-2. Reload Obsidian and enable Memoro in Community plugins. Launch the supplied matching
-   Memoro build. The ZIP contains the plugin, not a Memoro OS installer.
-3. In Memoro, open Settings → Obsidian and select **Enable local integration**. For whole-note
+2. Reload Obsidian and enable Memoro in Community plugins. For the private exact32
+   qualification build, use the maintainer's matching approved isolated launcher with
+   its disposable library and Electron profile. The bare AppImage refuses ordinary
+   startup without those owned qualification paths. Do not point this candidate at an
+   existing library. The ZIP contains the plugin, not a Memoro OS installer.
+3. In Memoro, open the application menu (gear at the bottom of the sidebar),
+   choose **Obsidian** under Workspace and select **Enable local integration**. For whole-note
    following, select **Allow following individually approved whole notes** before
    **Create pairing code**. Otherwise pair for capture and status only.
 4. In Obsidian, run **Memoro: Connect to Memoro**, copy the local endpoint and enter the
@@ -113,7 +117,8 @@ a circular checksum.
    changed connection never silently retargets the old command.
 
 For recovery from a failed update, prefer reinstalling the last compatible
-verified plugin files while preserving current device state. Restoring a
+verified plugin files and using their matching approved Memoro build, while preserving
+current device state. Restoring a
 pre-upgrade device-state copy is a deliberate rollback to the earlier state.
 Export and reconcile newer queued work and sent commands first. Restore a
 matching complete state copy only with all instances closed. Keep the newer copy
