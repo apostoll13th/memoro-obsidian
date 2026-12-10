@@ -33,6 +33,7 @@ const packagedReadme = readFileSync('README.md', 'utf8')
   .replace('[Private CI upstream setup](docs/CI_PRIVATE_UPSTREAM.md)', 'Private CI upstream setup (`docs/CI_PRIVATE_UPSTREAM.md`)');
 const files = [
   ['main.js', 'main.js'], ['manifest.json', 'manifest.json'], ['versions.json', 'versions.json'],
+  ['LICENSE', 'LICENSE'], ['NOTICE', 'NOTICE'],
   ['README.md', 'README.md'], ['docs/INSTALL_PRIVATE.md', 'INSTALL.md'],
   ['docs/PROTOCOL_PIN.json', 'PROTOCOL_PIN.json'], ['docs/RELEASE_PAIR.json', 'RELEASE_PAIR.json'],
   ['node_modules/zod/LICENSE', 'THIRD_PARTY_LICENSES/zod.txt'],

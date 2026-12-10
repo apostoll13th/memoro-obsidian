@@ -33,7 +33,14 @@ upstream-verified CI candidates; PR checks alone validate local hashes. CI build
 - Display name: Memoro; plugin ID: memoro-sync. Community directory availability is unverified.
 - Initial target: Obsidian desktop and Memoro on the same computer.
 - Distribution: private repository and manual installation (owner decision, T150).
-  The project remains UNLICENSED; public listing is deferred (T152).
+  Public listing is deferred (T152).
+
+## License
+
+The plugin source and documentation use the [Apache License 2.0](LICENSE). The
+[NOTICE](NOTICE) identifies the project. The bundled Zod library retains its MIT
+license. The candidate ZIP and standalone `main.js` include both licenses and
+the project notice.
 
 ## Canonical plan and contract
 

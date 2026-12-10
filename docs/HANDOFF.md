@@ -1,5 +1,13 @@
 # Implementation handoff
 
+## Source and candidate licensing (2026-12-10)
+
+The plugin source, documentation and npm metadata now use Apache-2.0. Builds embed
+the project license and notice and Zod’s MIT license in standalone `main.js`.
+The candidate ZIP ships all three texts. Earlier private candidate checksums and
+installed-host evidence refer to their original artifacts. Private manual delivery
+and the deferred community directory submission remain tracked under T150/T152.
+
 ## Startup metadata inventory work (2026-12-08)
 
 T147's real December 1 installed-host startup recorded 19,777 generation changes

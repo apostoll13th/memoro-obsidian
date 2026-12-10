@@ -7,5 +7,10 @@ assert.equal(manifest.version, pkg.version);
 assert.equal(manifest.isDesktopOnly, true);
 assert.match(manifest.version, /^\d+\.\d+\.\d+$/);
 assert.equal(manifest.minAppVersion, '1.13.4');
-await build({ entryPoints: ['src/main.ts'], outfile: 'main.js', bundle: true,
+// The standalone plugin asset is also delivered separately from its ZIP.
+const licenseFiles = ['NOTICE', 'LICENSE', 'node_modules/zod/LICENSE'];
+const licenseBanner = licenseFiles
+  .map(path => `/*!\n${readFileSync(path, 'utf8').trimEnd()}\n*/`)
+  .join('\n');
+await build({ banner: { js: licenseBanner }, entryPoints: ['src/main.ts'], outfile: 'main.js', bundle: true,
   platform: 'node', format: 'cjs', target: 'es2022', external: ['obsidian', 'electron'], sourcemap: false });

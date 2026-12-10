@@ -100,8 +100,9 @@ a circular checksum.
    previously installed plugin directory. Preserve private permissions and keep
    the prior verified ZIP. These copies may contain approved note text.
 4. Replace the known old plugin files with the exact files from staging, including
-   metadata, documentation and the shipped license subdirectory. If unexpected
-   files exist, preserve them and inspect the directory before proceeding.
+   metadata, documentation, `LICENSE`, `NOTICE` and the `THIRD_PARTY_LICENSES`
+   directory. If unexpected files exist, preserve them and inspect the directory
+   before proceeding.
    Keep the same plugin directory and vault identity. Only change plugin files.
    The resulting layout is `<vault>/<config-folder>/plugins/memoro-sync/main.js`
    with manifest.json alongside.
@@ -196,8 +197,9 @@ creating a new operation. Known-unsent and unknown/sent are different states.
 
 For reports include app/plugin versions, candidate SHA, OS, exact action and redacted error.
 Do not attach a vault, token, queue export or personal source text by default. Use the
-existing private project for support. The repository remains private and UNLICENSED;
-there is no public support channel or listing.
+existing private project for support. The plugin uses the Apache License 2.0. The ZIP
+contains `LICENSE`, the project `NOTICE` and Zod’s MIT license in
+`THIRD_PARTY_LICENSES/zod.txt`.
 
 ### Pairing scopes
 
